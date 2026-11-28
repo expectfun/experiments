@@ -163,6 +163,14 @@
 
   <span id="vrslot"></span>
 </div>
-<script type="module" src="main.js"></script>
+<script>
+  const showErr = (msg) => {
+    const el = document.getElementById("status");
+    if (el) el.textContent = "Failed to load: " + msg;
+  };
+  addEventListener("error", (e) => showErr(e.message || "script error"));
+  addEventListener("unhandledrejection", (e) => showErr(e.reason?.message || String(e.reason)));
+</script>
+<script type="module" src="main.js?v=4"></script>
 </body>
 </html>

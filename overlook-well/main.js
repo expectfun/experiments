@@ -29,10 +29,11 @@ const MODULES_EACH_WAY = 7;    // beyond that the fog has swallowed everything
 const statusEl = document.getElementById("status");
 const hud = document.getElementById("hud");
 
+const ASSET_V = "4";
 const [meta, bin, lightmap] = await Promise.all([
-  fetch("assets/module.json").then((r) => r.json()),
-  fetch("assets/module.bin").then((r) => r.arrayBuffer()),
-  new THREE.TextureLoader().loadAsync("assets/lightmap.png"),
+  fetch(`assets/module.json?v=${ASSET_V}`).then((r) => r.json()),
+  fetch(`assets/module.bin?v=${ASSET_V}`).then((r) => r.arrayBuffer()),
+  new THREE.TextureLoader().loadAsync(`assets/lightmap.png?v=${ASSET_V}`),
 ]);
 const H = meta.moduleHeight;
 
