@@ -29,7 +29,7 @@ const MODULES_EACH_WAY = 7;    // beyond that the fog has swallowed everything
 const statusEl = document.getElementById("status");
 const hud = document.getElementById("hud");
 
-const ASSET_V = "5";
+const ASSET_V = "7";
 const [meta, bin, lightmap] = await Promise.all([
   fetch(`assets/module.json?v=${ASSET_V}`).then((r) => r.json()),
   fetch(`assets/module.bin?v=${ASSET_V}`).then((r) => r.arrayBuffer()),
@@ -254,7 +254,7 @@ function toggleSound(force) {
     if (soundOn && audio.ctx.state === "suspended") audio.ctx.resume();
     const now = audio.ctx.currentTime;
     audio.master.gain.cancelScheduledValues(now);
-    audio.master.gain.setTargetAtTime(soundOn ? 0.085 : 0, now, 0.18);
+    audio.master.gain.setTargetAtTime(soundOn ? 0.13 : 0, now, 0.18);
   }
 }
 
@@ -375,8 +375,167 @@ const player = {
   flipTo: new THREE.Quaternion(),
   vrQuat: new THREE.Quaternion(),
   vrSnapReady: true,
-  vrLeftPressed: false,
+  vrBtn: { leftTrigger: false, leftMode: false, rightB: false },
+  vrStartAt: 0,
 };
+
+// ---------- 3D Aim Reticle & VR Laser (visible in Explore mode) ----------
+const reticleMat = new THREE.MeshBasicMaterial({
+  color: 0xe8ffff,
+  transparent: true,
+  opacity: 0.9,
+  side: THREE.DoubleSide,
+});
+const reticle = new THREE.Mesh(new THREE.RingGeometry(0.13, 0.21, 32), reticleMat);
+reticle.visible = false;
+scene.add(reticle);
+
+const vrRayPositions = new Float32Array(6);
+const vrRayGeo = new THREE.BufferGeometry();
+vrRayGeo.setAttribute("position", new THREE.BufferAttribute(vrRayPositions, 3));
+const vrRayMat = new THREE.LineBasicMaterial({ color: 0xe8ffff, transparent: true, opacity: 0.55 });
+const vrRayLine = new THREE.Line(vrRayGeo, vrRayMat);
+vrRayLine.frustumCulled = false;
+vrRayLine.visible = false;
+scene.add(vrRayLine);
+
+const vrHands = { left: null, right: null };
+let lastAimHit = null;
+
+function normalToGravityIndex(nx, ny, nz) {
+  // Gravity pulls INTO the surface (opposite its outward normal).
+  if (ny > 0.5) return 1;  // top face -> gravity -Y (orange)
+  if (ny < -0.5) return 2; // underside -> gravity +Y (teal)
+  if (nx > 0.5) return 3;  // face pointing +X -> gravity -X
+  if (nx < -0.5) return 4; // face pointing -X -> gravity +X
+  if (nz > 0.5) return 5;  // face pointing +Z -> gravity -Z
+  return 6;                // face pointing -Z -> gravity +Z
+}
+
+function gravityReticleColor(idx) {
+  if (idx === 1) return 0xff6a10;
+  if (idx === 2) return 0x14e8f5;
+  return 0xe8ffff;
+}
+
+function raycastShaft(ox, oy, oz, dx, dy, dz, maxDist = 40) {
+  let bestT = maxDist;
+  let bnx = 0, bny = 0, bnz = 0;
+  let hit = false;
+
+  // 4 inner shaft walls at +/- SHAFT_WALL
+  if (Math.abs(dx) > 1e-6) {
+    const t1 = (-SHAFT_WALL - ox) / dx;
+    if (t1 > 0.15 && t1 < bestT) { bestT = t1; bnx = 1; bny = 0; bnz = 0; hit = true; }
+    const t2 = (SHAFT_WALL - ox) / dx;
+    if (t2 > 0.15 && t2 < bestT) { bestT = t2; bnx = -1; bny = 0; bnz = 0; hit = true; }
+  }
+  if (Math.abs(dz) > 1e-6) {
+    const t3 = (-SHAFT_WALL - oz) / dz;
+    if (t3 > 0.15 && t3 < bestT) { bestT = t3; bnx = 0; bny = 0; bnz = 1; hit = true; }
+    const t4 = (SHAFT_WALL - oz) / dz;
+    if (t4 > 0.15 && t4 < bestT) { bestT = t4; bnx = 0; bny = 0; bnz = -1; hit = true; }
+  }
+
+  // Stair & landing AABBs across nearby modules
+  const invX = Math.abs(dx) > 1e-8 ? 1 / dx : 1e8;
+  const invY = Math.abs(dy) > 1e-8 ? 1 / dy : 1e8;
+  const invZ = Math.abs(dz) > 1e-8 ? 1 / dz : 1e8;
+
+  for (let k = -2; k <= 2; k++) {
+    const offY = -k * H;
+    for (let i = 0; i < moduleBoxes.length; i++) {
+      const b = moduleBoxes[i];
+      const minY = b.minY + offY, maxY = b.maxY + offY;
+
+      let tx1 = (b.minX - ox) * invX, tx2 = (b.maxX - ox) * invX;
+      let tmin = Math.min(tx1, tx2), tmax = Math.max(tx1, tx2);
+      let nx = tx1 < tx2 ? -1 : 1, ny = 0, nz = 0;
+
+      let ty1 = (minY - oy) * invY, ty2 = (maxY - oy) * invY;
+      const tyMin = Math.min(ty1, ty2), tyMax = Math.max(ty1, ty2);
+      if (tyMin > tmin) { tmin = tyMin; nx = 0; ny = ty1 < ty2 ? -1 : 1; nz = 0; }
+      tmax = Math.min(tmax, tyMax);
+      if (tmax < tmin) continue;
+
+      let tz1 = (b.minZ - oz) * invZ, tz2 = (b.maxZ - oz) * invZ;
+      const tzMin = Math.min(tz1, tz2), tzMax = Math.max(tz1, tz2);
+      if (tzMin > tmin) { tmin = tzMin; nx = 0; ny = 0; nz = tz1 < tz2 ? -1 : 1; }
+      tmax = Math.min(tmax, tzMax);
+
+      if (tmax >= Math.max(0.15, tmin) && tmin > 0.15 && tmin < bestT) {
+        bestT = tmin;
+        bnx = nx; bny = ny; bnz = nz;
+        hit = true;
+      }
+    }
+  }
+
+  if (!hit) return null;
+  return {
+    dist: bestT,
+    px: ox + dx * bestT,
+    py: oy + dy * bestT,
+    pz: oz + dz * bestT,
+    nx: bnx, ny: bny, nz: bnz,
+    gravIdx: normalToGravityIndex(bnx, bny, bnz),
+  };
+}
+
+const _rayOrigin = new THREE.Vector3();
+const _rayDir = new THREE.Vector3();
+const _rayQ = new THREE.Quaternion();
+const _hitNorm = new THREE.Vector3();
+
+function updateAimReticle(inVR) {
+  if (state.mode !== "explore") {
+    reticle.visible = false;
+    vrRayLine.visible = false;
+    lastAimHit = null;
+    return;
+  }
+
+  const ctrl = inVR ? vrHands.right : null;
+  if (ctrl) {
+    ctrl.getWorldPosition(_rayOrigin);
+    ctrl.getWorldQuaternion(_rayQ);
+    _rayDir.set(0, 0, -1).applyQuaternion(_rayQ).normalize();
+  } else {
+    camera.getWorldPosition(_rayOrigin);
+    camera.getWorldDirection(_rayDir);
+  }
+
+  const hit = raycastShaft(_rayOrigin.x, _rayOrigin.y, _rayOrigin.z, _rayDir.x, _rayDir.y, _rayDir.z);
+  lastAimHit = hit;
+
+  if (hit) {
+    const col = gravityReticleColor(hit.gravIdx);
+    reticleMat.color.setHex(col);
+    vrRayMat.color.setHex(col);
+    _hitNorm.set(hit.nx, hit.ny, hit.nz);
+    reticle.position.set(hit.px + hit.nx * 0.025, hit.py + hit.ny * 0.025, hit.pz + hit.nz * 0.025);
+    reticle.quaternion.setFromUnitVectors(Z, _hitNorm);
+    const scale = THREE.MathUtils.clamp(hit.dist * 0.09, 0.45, 2.2);
+    reticle.scale.setScalar(scale);
+    reticle.visible = true;
+  } else {
+    reticle.visible = false;
+  }
+
+  if (ctrl) {
+    const len = hit ? hit.dist : 14;
+    vrRayPositions[0] = _rayOrigin.x;
+    vrRayPositions[1] = _rayOrigin.y;
+    vrRayPositions[2] = _rayOrigin.z;
+    vrRayPositions[3] = _rayOrigin.x + _rayDir.x * len;
+    vrRayPositions[4] = _rayOrigin.y + _rayDir.y * len;
+    vrRayPositions[5] = _rayOrigin.z + _rayDir.z * len;
+    vrRayGeo.attributes.position.needsUpdate = true;
+    vrRayLine.visible = true;
+  } else {
+    vrRayLine.visible = false;
+  }
+}
 
 const vignetteEl = document.getElementById("vignette");
 const keys = new Set();
@@ -512,8 +671,18 @@ function setGravity(idx) {
 const _fwd = new THREE.Vector3();
 function aimFlipGravity() {
   if (state.mode !== "explore") setMode("explore");
-  // Pick the cardinal gravity direction closest to where the viewer is looking.
-  camera.getWorldDirection(_fwd);
+  // Prefer the exact surface the 3D reticle is sitting on; fall back to look direction.
+  if (lastAimHit) {
+    setGravity(lastAimHit.gravIdx);
+    return;
+  }
+  const ctrl = renderer.xr.isPresenting ? vrHands.right : null;
+  if (ctrl) {
+    ctrl.getWorldQuaternion(_rayQ);
+    _fwd.set(0, 0, -1).applyQuaternion(_rayQ).normalize();
+  } else {
+    camera.getWorldDirection(_fwd);
+  }
   let best = 1;
   let bestDot = -2;
   for (let i = 1; i <= 6; i++) {
@@ -684,15 +853,102 @@ if (navigator.xr?.isSessionSupported) {
     })
     .catch(() => {});
 }
+const VR_FLIGHT_CYCLE = ["hover", "down", "tide", "up"];
+
 renderer.xr.addEventListener("sessionstart", () => {
-  setMode("explore");
-  setGravity(0);
+  // Start calmly hovering in Drift mode so entering VR never drops the user unexpectedly.
+  player.vrStartAt = performance.now();
+  setMode("drift");
+  setFlight("hover");
+  setSpin(0);
+  if (audio && soundOn && audio.ctx.state === "suspended") audio.ctx.resume();
 });
+renderer.xr.addEventListener("sessionend", () => {
+  vrHands.left = vrHands.right = null;
+  vrRayLine.visible = false;
+});
+
 for (let i = 0; i < 2; i++) {
-  renderer.xr.getController(i).addEventListener("select", () => {
-    if (state.mode === "explore") aimFlipGravity();
-    else setFlight(state.flight === "hover" ? state.lastFlight : "hover");
+  const ctrl = renderer.xr.getController(i);
+  ctrl.addEventListener("connected", (e) => {
+    const hand = e.data?.handedness;
+    if (hand === "left" || hand === "right") vrHands[hand] = ctrl;
   });
+  ctrl.addEventListener("disconnected", () => {
+    if (vrHands.left === ctrl) vrHands.left = null;
+    if (vrHands.right === ctrl) vrHands.right = null;
+  });
+  ctrl.addEventListener("select", () => {
+    // Ignore leftover trigger events from clicking Enter VR, and only act on the right controller.
+    if (performance.now() - player.vrStartAt < 400) return;
+    if (vrHands.left === ctrl) return;
+    if (state.mode === "explore") {
+      aimFlipGravity();
+    } else {
+      const next = VR_FLIGHT_CYCLE[(VR_FLIGHT_CYCLE.indexOf(state.flight) + 1) % VR_FLIGHT_CYCLE.length];
+      setFlight(next);
+    }
+  });
+  rig.add(ctrl);
+}
+
+function pollVRButtons() {
+  const session = renderer.xr.getSession();
+  if (!session) return { inFwd: 0, inRight: 0, jump: false };
+  let inFwd = 0, inRight = 0, jump = false;
+  const ready = performance.now() - player.vrStartAt >= 400;
+
+  for (const src of session.inputSources) {
+    const gp = src.gamepad;
+    if (!gp) continue;
+    const ax = gp.axes.length >= 4 ? gp.axes[2] : gp.axes[0] || 0;
+    const ay = gp.axes.length >= 4 ? gp.axes[3] : gp.axes[1] || 0;
+
+    if (src.handedness === "left") {
+      if (Math.abs(ax) > 0.15) inRight += ax;
+      if (Math.abs(ay) > 0.15) inFwd -= ay;
+
+      // Left X button (4) or Left Grip (1): toggle Drift <-> Explore
+      const modePressed = Boolean(gp.buttons[4]?.pressed || gp.buttons[1]?.pressed);
+      if (ready && modePressed && !player.vrBtn.leftMode) {
+        if (state.mode === "drift") {
+          setMode("explore");
+          setGravity(0);
+        } else {
+          setMode("drift");
+          setFlight("hover");
+          setSpin(0);
+        }
+      }
+      player.vrBtn.leftMode = modePressed;
+
+      // Left Trigger (0) in Explore: toggle Float (0) <-> last gravity
+      const trigPressed = Boolean(gp.buttons[0]?.pressed);
+      if (ready && state.mode === "explore" && trigPressed && !player.vrBtn.leftTrigger) {
+        setGravity(state.gravity === 0 ? state.lastGravity : 0);
+      }
+      player.vrBtn.leftTrigger = trigPressed;
+    } else if (src.handedness === "right") {
+      if (state.mode === "explore") {
+        if (Math.abs(ax) > 0.65 && player.vrSnapReady) {
+          qDeltaY.setFromAxisAngle(player.up, -Math.sign(ax) * (Math.PI / 6));
+          player.vrQuat.premultiply(qDeltaY).normalize();
+          player.vrSnapReady = false;
+        } else if (Math.abs(ax) < 0.25) {
+          player.vrSnapReady = true;
+        }
+        if (gp.buttons[4]?.pressed) jump = true;
+      }
+
+      // Right B button (5): toggle Shepard-tone sound inside VR
+      const bPressed = Boolean(gp.buttons[5]?.pressed);
+      if (ready && bPressed && !player.vrBtn.rightB) {
+        toggleSound();
+      }
+      player.vrBtn.rightB = bPressed;
+    }
+  }
+  return { inFwd, inRight, jump };
 }
 
 // ---------- Explore collision & movement solver ----------
@@ -820,7 +1076,7 @@ function resolveCollisions(gravDir) {
   }
 }
 
-function stepExplore(rawDt, inVR) {
+function stepExplore(rawDt, inVR, vrInput) {
   const dt = Math.min(rawDt, 0.05);
 
   // Smooth gravity-flip orientation slerp
@@ -833,8 +1089,8 @@ function stepExplore(rawDt, inVR) {
   }
 
   // Gather movement input (Desktop keyboard + VR thumbsticks)
-  let inFwd = (keys.has("w") || keys.has("arrowup") ? 1 : 0) - (keys.has("s") || keys.has("arrowdown") ? 1 : 0);
-  let inRight = (keys.has("d") || keys.has("arrowright") ? 1 : 0) - (keys.has("a") || keys.has("arrowleft") ? 1 : 0);
+  let inFwd = (keys.has("w") || keys.has("arrowup") ? 1 : 0) - (keys.has("s") || keys.has("arrowdown") ? 1 : 0) + vrInput.inFwd;
+  let inRight = (keys.has("d") || keys.has("arrowright") ? 1 : 0) - (keys.has("a") || keys.has("arrowleft") ? 1 : 0) + vrInput.inRight;
   let inUp = (keys.has(" ") ? 1 : 0) - (keys.has("shift") ? 1 : 0);
 
   if (!inVR && state.gravity === 0 && player.flipT >= 1) {
@@ -845,36 +1101,12 @@ function stepExplore(rawDt, inVR) {
     }
   }
 
-  if (inVR) {
-    const session = renderer.xr.getSession();
-    if (session) {
-      for (const src of session.inputSources) {
-        const gp = src.gamepad;
-        if (!gp) continue;
-        const ax = gp.axes.length >= 4 ? gp.axes[2] : gp.axes[0] || 0;
-        const ay = gp.axes.length >= 4 ? gp.axes[3] : gp.axes[1] || 0;
-        if (src.handedness === "left") {
-          if (Math.abs(ax) > 0.15) inRight += ax;
-          if (Math.abs(ay) > 0.15) inFwd -= ay;
-          const squeeze = gp.buttons[1]?.pressed || gp.buttons[0]?.pressed;
-          if (squeeze && !player.vrLeftPressed) {
-            setGravity(state.gravity === 0 ? state.lastGravity : 0);
-          }
-          player.vrLeftPressed = Boolean(squeeze);
-        } else if (src.handedness === "right") {
-          if (Math.abs(ax) > 0.65 && player.vrSnapReady) {
-            qDeltaY.setFromAxisAngle(player.up, -Math.sign(ax) * (Math.PI / 6));
-            player.vrQuat.premultiply(qDeltaY).normalize();
-            player.vrSnapReady = false;
-          } else if (Math.abs(ax) < 0.25) {
-            player.vrSnapReady = true;
-          }
-          if (gp.buttons[4]?.pressed && state.gravity !== 0 && player.grounded) {
-            player.vel.addScaledVector(player.up, JUMP_SPEED);
-            player.grounded = false;
-          }
-        }
-      }
+  if (vrInput.jump) {
+    if (state.gravity !== 0 && player.grounded) {
+      player.vel.addScaledVector(player.up, JUMP_SPEED);
+      player.grounded = false;
+    } else if (state.gravity === 0) {
+      inUp += 1;
     }
   }
 
@@ -956,8 +1188,10 @@ renderer.setAnimationLoop(() => {
 
   placeBalls(state.t);
 
+  const vrInput = inVR ? pollVRButtons() : { inFwd: 0, inRight: 0, jump: false };
+
   if (state.mode === "explore") {
-    const velNorm = stepExplore(rawDt, inVR);
+    const velNorm = stepExplore(rawDt, inVR, vrInput);
     updateShepard(rawDt, velNorm);
   } else {
     let dir = 0;
@@ -979,6 +1213,7 @@ renderer.setAnimationLoop(() => {
       camera.quaternion.copy(qSpin).multiply(qLook);
     }
   }
+  updateAimReticle(inVR);
   renderer.render(scene, camera);
 });
 statusEl.remove();
