@@ -29,7 +29,7 @@ const MODULES_EACH_WAY = 7;    // beyond that the fog has swallowed everything
 const statusEl = document.getElementById("status");
 const hud = document.getElementById("hud");
 
-const ASSET_V = "9";
+const ASSET_V = "10";
 const [meta, bin, lightmap] = await Promise.all([
   fetch(`assets/module.json?v=${ASSET_V}`).then((r) => r.json()),
   fetch(`assets/module.bin?v=${ASSET_V}`).then((r) => r.arrayBuffer()),
@@ -64,8 +64,10 @@ const common = /* glsl */ `
 const vertex = /* glsl */ `
   varying float vDist;
   varying vec2 vUv;
+  varying vec3 vPos;
   void main() {
     vUv = uv;
+    vPos = position;
     vec4 local = vec4(position, 1.0);
     #ifdef USE_INSTANCING
       local = instanceMatrix * local;
@@ -98,10 +100,38 @@ const wellMaterial = new THREE.ShaderMaterial({
     uniform float lightScale;
     uniform vec3 white, teal;
     varying vec2 vUv;
+    varying vec3 vPos;
     void main() {
       float f = fade();
-      // White near the viewer, easing to teal by halfway, as the Cycles colour ramp.
-      vec3 albedo = mix(white, teal, smoothstep(0.0, 0.5, f));
+      // Hybrid 4-wall mineral cycle (360-degree seamless hue loop) + subtle Shepard
+      // sawtooth lightness ramp across each wall clockwise around the shaft.
+      vec3 tint;
+      float u;
+      if (abs(vPos.z) > abs(vPos.x)) {
+        if (vPos.z < 0.0) {
+          // -Z wall (Gravity 5): warm ivory
+          tint = vec3(1.09, 1.02, 0.87);
+          u = clamp((vPos.x / 8.0) * 0.5 + 0.5, 0.0, 1.0);
+        } else {
+          // +Z wall (Gravity 6): cool ice-slate
+          tint = vec3(0.85, 0.98, 1.11);
+          u = clamp((-vPos.x / 8.0) * 0.5 + 0.5, 0.0, 1.0);
+        }
+      } else {
+        if (vPos.x >= 0.0) {
+          // +X wall (Gravity 4): dusty blush
+          tint = vec3(1.09, 0.91, 0.96);
+          u = clamp((vPos.z / 8.0) * 0.5 + 0.5, 0.0, 1.0);
+        } else {
+          // -X wall (Gravity 3): pale sage
+          tint = vec3(0.86, 1.07, 0.94);
+          u = clamp((-vPos.z / 8.0) * 0.5 + 0.5, 0.0, 1.0);
+        }
+      }
+      float shepardRamp = mix(1.12, 0.78, u);
+      vec3 nearAlbedo = white * tint * shepardRamp;
+      // Mineral-tinted near the viewer, easing to unified teal abyss in the distance.
+      vec3 albedo = mix(nearAlbedo, teal, smoothstep(0.0, 0.5, f));
       vec3 enc = texture2D(lightmap, vUv).rgb;
       vec3 lit = albedo * enc * enc * lightScale;
       gl_FragColor = vec4(mix(lit, fogColor, f), 1.0);
@@ -456,10 +486,10 @@ function buildVRMenuLayout() {
       { id: "grav:0", label: "0", sub: "Float", active: state.gravity === 0 },
       { id: "grav:1", label: "1", dot: "#ff6a10", active: state.gravity === 1 },
       { id: "grav:2", label: "2", dot: "#14e8f5", active: state.gravity === 2 },
-      { id: "grav:3", label: "3", active: state.gravity === 3 },
-      { id: "grav:4", label: "4", active: state.gravity === 4 },
-      { id: "grav:5", label: "5", active: state.gravity === 5 },
-      { id: "grav:6", label: "6", active: state.gravity === 6 },
+      { id: "grav:3", label: "3", dot: "#9ee0bc", active: state.gravity === 3 },
+      { id: "grav:4", label: "4", dot: "#eab2c2", active: state.gravity === 4 },
+      { id: "grav:5", label: "5", dot: "#edd8a8", active: state.gravity === 5 },
+      { id: "grav:6", label: "6", dot: "#9ecdf0", active: state.gravity === 6 },
     ]);
   }
   // Row 3: Sound & Speed
@@ -580,8 +610,12 @@ function normalToGravityIndex(nx, ny, nz) {
 }
 
 function gravityReticleColor(idx) {
-  if (idx === 1) return 0xff6a10;
-  if (idx === 2) return 0x14e8f5;
+  if (idx === 1) return 0xff6a10; // orange
+  if (idx === 2) return 0x14e8f5; // teal
+  if (idx === 3) return 0x9ee0bc; // pale sage (-X)
+  if (idx === 4) return 0xeab2c2; // dusty blush (+X)
+  if (idx === 5) return 0xedd8a8; // warm ivory (-Z)
+  if (idx === 6) return 0x9ecdf0; // cool ice-slate (+Z)
   return 0xe8ffff;
 }
 

@@ -83,6 +83,10 @@
   .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; margin-left: auto; }
   .dot.orange { background: #ff6a10; }
   .dot.teal { background: #14e8f5; }
+  .dot.sage { background: #9ee0bc; }
+  .dot.blush { background: #eab2c2; }
+  .dot.ivory { background: #edd8a8; }
+  .dot.slate { background: #9ecdf0; }
   .dot.inline { margin-left: 0; }
   .grav-num { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 14px; text-align: center; opacity: 0.9; }
   #vrslot:empty { display: none; }
@@ -189,10 +193,10 @@
       <button class="menu-opt" role="menuitemradio" data-grav="0" aria-checked="true"><span class="grav-num">0</span><span>Float</span><span class="sub">zero-G</span></button>
       <button class="menu-opt" role="menuitemradio" data-grav="1" aria-checked="false"><span class="grav-num">1</span><span>Gravity 1</span><span class="dot orange"></span></button>
       <button class="menu-opt" role="menuitemradio" data-grav="2" aria-checked="false"><span class="grav-num">2</span><span>Gravity 2</span><span class="dot teal"></span></button>
-      <button class="menu-opt" role="menuitemradio" data-grav="3" aria-checked="false"><span class="grav-num">3</span><span>Gravity 3</span></button>
-      <button class="menu-opt" role="menuitemradio" data-grav="4" aria-checked="false"><span class="grav-num">4</span><span>Gravity 4</span></button>
-      <button class="menu-opt" role="menuitemradio" data-grav="5" aria-checked="false"><span class="grav-num">5</span><span>Gravity 5</span></button>
-      <button class="menu-opt" role="menuitemradio" data-grav="6" aria-checked="false"><span class="grav-num">6</span><span>Gravity 6</span></button>
+      <button class="menu-opt" role="menuitemradio" data-grav="3" aria-checked="false"><span class="grav-num">3</span><span>Gravity 3</span><span class="dot sage"></span></button>
+      <button class="menu-opt" role="menuitemradio" data-grav="4" aria-checked="false"><span class="grav-num">4</span><span>Gravity 4</span><span class="dot blush"></span></button>
+      <button class="menu-opt" role="menuitemradio" data-grav="5" aria-checked="false"><span class="grav-num">5</span><span>Gravity 5</span><span class="dot ivory"></span></button>
+      <button class="menu-opt" role="menuitemradio" data-grav="6" aria-checked="false"><span class="grav-num">6</span><span>Gravity 6</span><span class="dot slate"></span></button>
     </div>
   </div>
 
@@ -227,6 +231,6 @@
   addEventListener("error", (e) => showErr(e.message || "script error"));
   addEventListener("unhandledrejection", (e) => showErr(e.reason?.message || String(e.reason)));
 </script>
-<script type="module" src="main.js?v=9"></script>
+<script type="module" src="main.js?v=10"></script>
 </body>
 </html>
