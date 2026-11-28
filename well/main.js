@@ -29,7 +29,7 @@ const MODULES_EACH_WAY = 7;    // beyond that the fog has swallowed everything
 const statusEl = document.getElementById("status");
 const hud = document.getElementById("hud");
 
-const ASSET_V = "8";
+const ASSET_V = "9";
 const [meta, bin, lightmap] = await Promise.all([
   fetch(`assets/module.json?v=${ASSET_V}`).then((r) => r.json()),
   fetch(`assets/module.bin?v=${ASSET_V}`).then((r) => r.arrayBuffer()),
@@ -374,6 +374,10 @@ const player = {
   flipDur: 0.55,
   flipFrom: new THREE.Quaternion(),
   flipTo: new THREE.Quaternion(),
+  // VR glide-to-target when pulling right trigger on a surface
+  glideActive: false,
+  glideFrom: new THREE.Vector3(),
+  glideTo: new THREE.Vector3(),
   vrQuat: new THREE.Quaternion(),
   vrSnapReady: true,
   vrBtn: { leftTrigger: false, leftMode: false, rightB: false },
@@ -402,6 +406,168 @@ scene.add(vrRayLine);
 
 const vrHands = { left: null, right: null };
 let lastAimHit = null;
+
+// ---------- 3D VR Wrist Menu (attached to left controller, clicked with right laser) ----------
+const VR_MENU_W = 512;
+const VR_MENU_H = 340;
+const vrMenuCanvas = document.createElement("canvas");
+vrMenuCanvas.width = VR_MENU_W;
+vrMenuCanvas.height = VR_MENU_H;
+const vrMenuCtx = vrMenuCanvas.getContext("2d");
+const vrMenuTex = new THREE.CanvasTexture(vrMenuCanvas);
+vrMenuTex.colorSpace = THREE.SRGBColorSpace;
+const vrMenuMesh = new THREE.Mesh(
+  new THREE.PlaneGeometry(0.32, 0.212),
+  new THREE.MeshBasicMaterial({ map: vrMenuTex, transparent: true, side: THREE.DoubleSide }),
+);
+vrMenuMesh.position.set(0, 0.08, -0.06);
+vrMenuMesh.rotation.set(-0.55, 0.12, 0);
+vrMenuMesh.visible = false;
+
+let vrMenuOpen = true;
+let vrMenuHover = null;
+let vrMenuButtons = [];
+const vrRaycaster = new THREE.Raycaster();
+
+function buildVRMenuLayout() {
+  const btns = [];
+  const row = (y, h, items) => {
+    const pad = 16, gap = 10;
+    const w = (VR_MENU_W - pad * 2 - gap * (items.length - 1)) / items.length;
+    items.forEach((it, idx) => {
+      btns.push({ x: pad + idx * (w + gap), y, w, h, ...it });
+    });
+  };
+  // Row 1: Mode switcher (Drift / Explore)
+  row(52, 54, [
+    { id: "mode:drift", label: "Drift", active: state.mode === "drift" },
+    { id: "mode:explore", label: "Explore", active: state.mode === "explore" },
+  ]);
+  // Row 2: Context controls (Flight in Drift, Gravity 0-6 in Explore)
+  if (state.mode === "drift") {
+    row(120, 56, [
+      { id: "flight:hover", label: "Hover", active: state.flight === "hover" },
+      { id: "flight:down", label: "Fall", dot: "#ff6a10", active: state.flight === "down" },
+      { id: "flight:tide", label: "Tide", active: state.flight === "tide" },
+      { id: "flight:up", label: "Rise", dot: "#14e8f5", active: state.flight === "up" },
+    ]);
+  } else {
+    row(120, 56, [
+      { id: "grav:0", label: "0", sub: "Float", active: state.gravity === 0 },
+      { id: "grav:1", label: "1", dot: "#ff6a10", active: state.gravity === 1 },
+      { id: "grav:2", label: "2", dot: "#14e8f5", active: state.gravity === 2 },
+      { id: "grav:3", label: "3", active: state.gravity === 3 },
+      { id: "grav:4", label: "4", active: state.gravity === 4 },
+      { id: "grav:5", label: "5", active: state.gravity === 5 },
+      { id: "grav:6", label: "6", active: state.gravity === 6 },
+    ]);
+  }
+  // Row 3: Sound & Speed
+  row(192, 54, [
+    { id: "sound", label: soundOn ? "Sound: On" : "Sound: Off", active: soundOn },
+    { id: "speed:0.5", label: "0.5×", active: Math.abs(state.speed - 0.5) < 0.05 },
+    { id: "speed:1", label: "1×", active: Math.abs(state.speed - 1) < 0.05 },
+    { id: "speed:1.5", label: "1.5×", active: Math.abs(state.speed - 1.5) < 0.05 },
+  ]);
+  vrMenuButtons = btns;
+}
+
+function drawVRMenu() {
+  buildVRMenuLayout();
+  const c = vrMenuCtx;
+  c.clearRect(0, 0, VR_MENU_W, VR_MENU_H);
+
+  // Panel background
+  c.fillStyle = "rgba(0, 18, 22, 0.9)";
+  c.strokeStyle = "rgba(150, 225, 225, 0.45)";
+  c.lineWidth = 3;
+  c.beginPath();
+  c.roundRect(4, 4, VR_MENU_W - 8, VR_MENU_H - 8, 20);
+  c.fill();
+  c.stroke();
+
+  // Header status
+  c.fillStyle = "rgba(225, 248, 248, 0.78)";
+  c.font = "600 20px -apple-system, system-ui, sans-serif";
+  c.textAlign = "left";
+  c.textBaseline = "middle";
+  const statusTxt =
+    state.mode === "drift"
+      ? `DRIFT · ${FLIGHT_LABELS[state.flight].toUpperCase()}`
+      : state.gravity === 0
+        ? "EXPLORE · ZERO-G FLOAT"
+        : `EXPLORE · GRAVITY ${state.gravity}`;
+  c.fillText(statusTxt, 20, 28);
+
+  // Buttons
+  for (const b of vrMenuButtons) {
+    const hovered = vrMenuHover === b.id;
+    c.fillStyle = hovered
+      ? "rgba(20, 232, 245, 0.34)"
+      : b.active
+        ? "rgba(150, 225, 225, 0.24)"
+        : "rgba(255, 255, 255, 0.06)";
+    c.strokeStyle = hovered
+      ? "rgba(20, 232, 245, 0.95)"
+      : b.active
+        ? "rgba(170, 235, 235, 0.65)"
+        : "rgba(150, 220, 220, 0.25)";
+    c.lineWidth = hovered ? 3 : 2;
+    c.beginPath();
+    c.roundRect(b.x, b.y, b.w, b.h, 12);
+    c.fill();
+    c.stroke();
+
+    c.fillStyle = "#e8fafa";
+    c.font = "600 22px -apple-system, system-ui, sans-serif";
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    const ty = b.sub ? b.y + b.h * 0.38 : b.y + b.h * 0.5;
+    c.fillText(b.label, b.x + b.w / 2 - (b.dot ? 7 : 0), ty);
+    if (b.sub) {
+      c.fillStyle = "rgba(225, 245, 245, 0.65)";
+      c.font = "500 13px -apple-system, system-ui, sans-serif";
+      c.fillText(b.sub, b.x + b.w / 2, b.y + b.h * 0.74);
+    }
+    if (b.dot) {
+      c.fillStyle = b.dot;
+      c.beginPath();
+      c.arc(b.x + b.w - 14, b.y + b.h / 2, 6, 0, Math.PI * 2);
+      c.fill();
+    }
+  }
+
+  // Footer hint
+  c.fillStyle = "rgba(200, 235, 235, 0.62)";
+  c.font = "500 16px -apple-system, system-ui, sans-serif";
+  c.textAlign = "center";
+  c.fillText("Aim + R-Trigger: click menu or stick to surface", VR_MENU_W / 2, 276);
+  c.fillText("L-Stick: move · R-Stick: turn · L-Y: hide menu", VR_MENU_W / 2, 304);
+
+  vrMenuTex.needsUpdate = true;
+}
+
+function handleVRMenuClick(id) {
+  if (id === "mode:drift") {
+    setMode("drift");
+    setFlight("hover");
+    setSpin(0);
+  } else if (id === "mode:explore") {
+    setMode("explore");
+    setGravity(0);
+  } else if (id.startsWith("flight:")) {
+    setFlight(id.slice(7));
+  } else if (id.startsWith("grav:")) {
+    setGravity(Number(id.slice(5)));
+  } else if (id === "sound") {
+    toggleSound();
+  } else if (id.startsWith("speed:")) {
+    state.speed = Number(id.slice(6));
+    speedInput.value = String(state.speed);
+    syncButtons();
+  }
+  drawVRMenu();
+}
 
 function normalToGravityIndex(nx, ny, nz) {
   // Gravity pulls INTO the surface (opposite its outward normal).
@@ -489,14 +655,74 @@ const _rayQ = new THREE.Quaternion();
 const _hitNorm = new THREE.Vector3();
 
 function updateAimReticle(inVR) {
-  if (state.mode !== "explore") {
+  const ctrl = inVR ? vrHands.right : null;
+  let menuHitDist = null;
+  let newHover = null;
+
+  // Check if the right VR controller laser is pointing at the 3D left-hand menu.
+  if (inVR && ctrl && vrMenuMesh.visible) {
+    ctrl.getWorldPosition(_rayOrigin);
+    ctrl.getWorldQuaternion(_rayQ);
+    _rayDir.set(0, 0, -1).applyQuaternion(_rayQ).normalize();
+    vrRaycaster.set(_rayOrigin, _rayDir);
+    vrRaycaster.far = 3;
+    const hits = vrRaycaster.intersectObject(vrMenuMesh, false);
+    if (hits.length > 0 && hits[0].uv) {
+      menuHitDist = hits[0].distance;
+      const cx = hits[0].uv.x * VR_MENU_W;
+      const cy = (1 - hits[0].uv.y) * VR_MENU_H;
+      for (const b of vrMenuButtons) {
+        if (cx >= b.x && cx <= b.x + b.w && cy >= b.y && cy <= b.y + b.h) {
+          newHover = b.id;
+          break;
+        }
+      }
+    }
+  }
+  if (newHover !== vrMenuHover) {
+    vrMenuHover = newHover;
+    drawVRMenu();
+  }
+
+  // If pointing at the VR menu, draw the laser straight to the menu and hide the shaft ring.
+  if (menuHitDist !== null && ctrl) {
     reticle.visible = false;
-    vrRayLine.visible = false;
     lastAimHit = null;
+    vrRayMat.color.setHex(0x14e8f5);
+    vrRayPositions[0] = _rayOrigin.x;
+    vrRayPositions[1] = _rayOrigin.y;
+    vrRayPositions[2] = _rayOrigin.z;
+    vrRayPositions[3] = _rayOrigin.x + _rayDir.x * menuHitDist;
+    vrRayPositions[4] = _rayOrigin.y + _rayDir.y * menuHitDist;
+    vrRayPositions[5] = _rayOrigin.z + _rayDir.z * menuHitDist;
+    vrRayGeo.attributes.position.needsUpdate = true;
+    vrRayLine.visible = true;
     return;
   }
 
-  const ctrl = inVR ? vrHands.right : null;
+  if (state.mode !== "explore") {
+    reticle.visible = false;
+    lastAimHit = null;
+    // In VR Drift mode, still show a short subtle laser when the wrist menu is open so you can aim at it.
+    if (ctrl && vrMenuMesh.visible) {
+      ctrl.getWorldPosition(_rayOrigin);
+      ctrl.getWorldQuaternion(_rayQ);
+      _rayDir.set(0, 0, -1).applyQuaternion(_rayQ).normalize();
+      vrRayMat.color.setHex(0xe8ffff);
+      vrRayPositions[0] = _rayOrigin.x;
+      vrRayPositions[1] = _rayOrigin.y;
+      vrRayPositions[2] = _rayOrigin.z;
+      vrRayPositions[3] = _rayOrigin.x + _rayDir.x * 1.2;
+      vrRayPositions[4] = _rayOrigin.y + _rayDir.y * 1.2;
+      vrRayPositions[5] = _rayOrigin.z + _rayDir.z * 1.2;
+      vrRayGeo.attributes.position.needsUpdate = true;
+      vrRayLine.visible = true;
+    } else {
+      vrRayLine.visible = false;
+    }
+    return;
+  }
+
   if (ctrl) {
     ctrl.getWorldPosition(_rayOrigin);
     ctrl.getWorldQuaternion(_rayQ);
@@ -641,11 +867,13 @@ const _targetUp = new THREE.Vector3();
 const _alignQ = new THREE.Quaternion();
 const _rightAxis = new THREE.Vector3();
 
-function setGravity(idx) {
-  if (idx === state.gravity) return;
+function setGravity(idx, glideTarget = null) {
+  const sameGrav = idx === state.gravity;
+  if (sameGrav && !glideTarget) return;
   if (idx !== 0) state.lastGravity = idx;
   state.gravity = idx;
   player.grounded = false;
+  player.glideActive = false;
 
   if (idx !== 0) {
     _targetUp.copy(GRAVITIES[idx]).negate();
@@ -662,19 +890,41 @@ function setGravity(idx) {
     }
     player.flipFrom.copy(baseQ);
     player.flipTo.copy(_alignQ).multiply(baseQ).normalize();
-    player.flipT = 0;
     player.up.copy(_targetUp);
+
+    if (glideTarget) {
+      const dist = player.pos.distanceTo(glideTarget);
+      player.flipDur = THREE.MathUtils.clamp(dist / 14, 0.45, 1.1);
+      player.glideFrom.copy(player.pos);
+      player.glideTo.copy(glideTarget);
+      player.glideActive = true;
+      player.vel.set(0, 0, 0);
+    } else {
+      player.flipDur = 0.55;
+    }
+    player.flipT = 0;
     vignetteEl.classList.add("on");
   }
   syncButtons();
 }
 
 const _fwd = new THREE.Vector3();
+const _glideTarget = new THREE.Vector3();
 function aimFlipGravity() {
   if (state.mode !== "explore") setMode("explore");
-  // Prefer the exact surface the 3D reticle is sitting on; fall back to look direction.
+  const inVR = renderer.xr.isPresenting;
+  // Prefer the exact surface the 3D reticle is sitting on; in VR, glide directly to that spot!
   if (lastAimHit) {
-    setGravity(lastAimHit.gravIdx);
+    if (inVR) {
+      _glideTarget.set(
+        lastAimHit.px + lastAimHit.nx * (PLAYER_R + 0.04),
+        lastAimHit.py + lastAimHit.ny * (PLAYER_R + 0.04),
+        lastAimHit.pz + lastAimHit.nz * (PLAYER_R + 0.04),
+      );
+      setGravity(lastAimHit.gravIdx, _glideTarget);
+    } else {
+      setGravity(lastAimHit.gravIdx);
+    }
     return;
   }
   const ctrl = renderer.xr.isPresenting ? vrHands.right : null;
@@ -859,35 +1109,59 @@ const VR_FLIGHT_CYCLE = ["hover", "down", "tide", "up"];
 renderer.xr.addEventListener("sessionstart", () => {
   // Start calmly hovering in Drift mode so entering VR never drops the user unexpectedly.
   player.vrStartAt = performance.now();
+  vrMenuOpen = true;
   setMode("drift");
   setFlight("hover");
   setSpin(0);
+  drawVRMenu();
+  if (vrHands.left) {
+    vrHands.left.add(vrMenuMesh);
+    vrMenuMesh.visible = true;
+  }
   if (audio && soundOn && audio.ctx.state === "suspended") audio.ctx.resume();
 });
 renderer.xr.addEventListener("sessionend", () => {
   vrHands.left = vrHands.right = null;
   vrRayLine.visible = false;
+  vrMenuMesh.visible = false;
 });
 
 for (let i = 0; i < 2; i++) {
   const ctrl = renderer.xr.getController(i);
   ctrl.addEventListener("connected", (e) => {
     const hand = e.data?.handedness;
-    if (hand === "left" || hand === "right") vrHands[hand] = ctrl;
+    if (hand === "left" || hand === "right") {
+      vrHands[hand] = ctrl;
+      if (hand === "left") {
+        ctrl.add(vrMenuMesh);
+        vrMenuMesh.visible = renderer.xr.isPresenting && vrMenuOpen;
+        drawVRMenu();
+      }
+    }
   });
   ctrl.addEventListener("disconnected", () => {
-    if (vrHands.left === ctrl) vrHands.left = null;
+    if (vrHands.left === ctrl) {
+      vrHands.left = null;
+      vrMenuMesh.visible = false;
+    }
     if (vrHands.right === ctrl) vrHands.right = null;
   });
   ctrl.addEventListener("select", () => {
     // Ignore leftover trigger events from clicking Enter VR, and only act on the right controller.
     if (performance.now() - player.vrStartAt < 400) return;
     if (vrHands.left === ctrl) return;
+    // Clicking a button on the 3D VR wrist menu takes priority (and counts as a trusted gesture for audio!).
+    if (vrMenuHover) {
+      handleVRMenuClick(vrMenuHover);
+      return;
+    }
     if (state.mode === "explore") {
       aimFlipGravity();
+      drawVRMenu();
     } else {
       const next = VR_FLIGHT_CYCLE[(VR_FLIGHT_CYCLE.indexOf(state.flight) + 1) % VR_FLIGHT_CYCLE.length];
       setFlight(next);
+      drawVRMenu();
     }
   });
   rig.add(ctrl);
@@ -909,6 +1183,14 @@ function pollVRButtons() {
       if (Math.abs(ax) > 0.15) inRight += ax;
       if (Math.abs(ay) > 0.15) inFwd -= ay;
 
+      // Left Y button (5): show/hide the 3D wrist menu
+      const yPressed = Boolean(gp.buttons[5]?.pressed);
+      if (ready && yPressed && !player.vrBtn.leftY) {
+        vrMenuOpen = !vrMenuOpen;
+        vrMenuMesh.visible = vrMenuOpen;
+      }
+      player.vrBtn.leftY = yPressed;
+
       // Left X button (4) or Left Grip (1): toggle Drift <-> Explore
       const modePressed = Boolean(gp.buttons[4]?.pressed || gp.buttons[1]?.pressed);
       if (ready && modePressed && !player.vrBtn.leftMode) {
@@ -920,6 +1202,7 @@ function pollVRButtons() {
           setFlight("hover");
           setSpin(0);
         }
+        drawVRMenu();
       }
       player.vrBtn.leftMode = modePressed;
 
@@ -927,6 +1210,7 @@ function pollVRButtons() {
       const trigPressed = Boolean(gp.buttons[0]?.pressed);
       if (ready && state.mode === "explore" && trigPressed && !player.vrBtn.leftTrigger) {
         setGravity(state.gravity === 0 ? state.lastGravity : 0);
+        drawVRMenu();
       }
       player.vrBtn.leftTrigger = trigPressed;
     } else if (src.handedness === "right") {
@@ -1130,12 +1414,28 @@ function pushOutPoint(pos, r) {
 function stepExplore(rawDt, inVR, vrInput) {
   const dt = Math.min(rawDt, 0.05);
 
-  // Smooth gravity-flip orientation slerp
+  // Smooth gravity-flip orientation slerp (+ VR glide-to-target when sticking to a pointed spot)
   if (player.flipT < 1) {
     player.flipT = Math.min(1, player.flipT + dt / player.flipDur);
     const s = player.flipT * player.flipT * (3 - 2 * player.flipT);
     if (inVR) player.vrQuat.slerpQuaternions(player.flipFrom, player.flipTo, s);
     else qLook.slerpQuaternions(player.flipFrom, player.flipTo, s);
+
+    if (player.glideActive) {
+      player.pos.lerpVectors(player.glideFrom, player.glideTo, s);
+      player.vel.set(0, 0, 0);
+      if (player.flipT >= 1) {
+        player.glideActive = false;
+        player.grounded = true;
+      }
+      // Wrap Y cleanly and place VR rig without fighting stair collisions mid-glide
+      player.pos.y = (((player.pos.y % H) + H) % H) - H;
+      rig.position.copy(player.pos);
+      rig.quaternion.copy(player.vrQuat);
+      if (player.flipT >= 1) vignetteEl.classList.remove("on");
+      return 0;
+    }
+
     if (player.flipT >= 1) vignetteEl.classList.remove("on");
   }
 
