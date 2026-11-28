@@ -601,6 +601,7 @@ speedInput.oninput = () => {
 };
 
 addEventListener("keydown", (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key.toLowerCase();
   keys.add(k);
   if (e.key === "Escape" && openMenu) closeMenus();
