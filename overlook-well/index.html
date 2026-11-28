@@ -17,14 +17,15 @@
     left: 50%;
     bottom: max(16px, env(safe-area-inset-bottom), var(--happy-app-inset-bottom, 0px));
     transform: translateX(-50%);
-    display: flex; align-items: center; gap: 12px;
-    padding: 8px 12px;
+    display: flex; align-items: center; gap: 8px;
+    max-width: calc(100vw - 16px);
+    padding: 6px 8px;
     font: 13px/1.3 -apple-system, system-ui, sans-serif;
-    color: rgba(225, 245, 245, 0.85);
-    background: rgba(0, 18, 20, 0.55);
-    border: 1px solid rgba(150, 220, 220, 0.18);
-    border-radius: 10px;
-    backdrop-filter: blur(6px);
+    color: rgba(225, 245, 245, 0.88);
+    background: rgba(0, 18, 20, 0.62);
+    border: 1px solid rgba(150, 220, 220, 0.2);
+    border-radius: 12px;
+    backdrop-filter: blur(8px);
     transition: opacity 0.6s;
     user-select: none;
   }
@@ -32,22 +33,22 @@
   .hud button, #vr {
     font: inherit; color: inherit; cursor: pointer;
     background: transparent;
-    border: 1px solid rgba(150, 220, 220, 0.3);
-    border-radius: 6px; padding: 5px 10px;
+    border: 1px solid rgba(150, 220, 220, 0.28);
+    border-radius: 7px; padding: 5px 9px;
+    white-space: nowrap;
   }
   .hud button[aria-pressed="true"] { background: rgba(150, 220, 220, 0.18); }
-  .hud label { display: flex; align-items: center; gap: 6px; }
-  .hud input[type="range"] { width: 110px; accent-color: #ff6a10; }
   .menu-wrap { position: relative; }
-  .menu-btn { display: inline-flex; align-items: center; gap: 6px; }
-  .menu-btn .caret { font-size: 9px; opacity: 0.65; }
-  .menu-btn .ico, .menu-opt .ico { width: 14px; height: 14px; flex: none; display: inline-block; }
+  .menu-btn, .icon-btn { display: inline-flex; align-items: center; gap: 5px; }
+  .icon-btn { padding: 5px 8px; }
+  .menu-btn .caret { font-size: 9px; opacity: 0.6; }
+  .ico { width: 14px; height: 14px; flex: none; display: inline-block; }
   .popup {
     position: absolute;
     left: 50%;
     bottom: calc(100% + 8px);
     transform: translateX(-50%);
-    min-width: 152px;
+    min-width: 148px;
     padding: 4px;
     display: flex;
     flex-direction: column;
@@ -58,6 +59,9 @@
     backdrop-filter: blur(10px);
     box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
   }
+  .popup.speed-pop { min-width: 168px; padding: 10px 12px; gap: 6px; }
+  .speed-row { display: flex; align-items: center; justify-content: space-between; font-size: 12px; opacity: 0.85; }
+  .popup input[type="range"] { width: 100%; accent-color: #ff6a10; cursor: pointer; }
   .popup[hidden] { display: none; }
   .menu-opt {
     display: flex;
@@ -76,11 +80,16 @@
     border-color: rgba(150, 220, 220, 0.35) !important;
   }
   .menu-opt .sub { margin-left: auto; font-size: 11px; opacity: 0.55; padding-left: 8px; }
-  .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; margin-left: auto; }
   .dot.orange { background: #ff6a10; }
   .dot.teal { background: #14e8f5; }
+  #vrslot:empty { display: none; }
   #vr { position: static !important; width: auto !important; left: auto !important; bottom: auto !important; opacity: 1 !important; }
-  .hint { opacity: 0.6; }
+  @media (max-width: 560px) {
+    .hud { gap: 5px; padding: 5px 6px; font-size: 12px; }
+    .hud button, #vr { padding: 5px 7px; }
+    .hide-sm { display: none; }
+  }
   #status {
     position: fixed; inset: 0; display: grid; place-items: center;
     font: 14px -apple-system, system-ui, sans-serif; color: rgba(225, 245, 245, 0.7);
@@ -91,8 +100,7 @@
 <body>
 <div id="status">Loading the well…</div>
 <div class="hud" id="hud">
-  <button id="film" aria-pressed="true" title="Reset to the film shot: falling and turning (F)">Film</button>
-  <button id="free" aria-pressed="false" title="Free look without spin (L)">Free look</button>
+  <button id="mode" aria-pressed="true" title="Toggle Film shot / Free look (F / L)">Film</button>
 
   <div class="menu-wrap">
     <button id="flight-btn" class="menu-btn" aria-haspopup="menu" aria-expanded="false" aria-pressed="true" title="Choose flight direction (Space pauses)">
@@ -120,7 +128,7 @@
 
   <div class="menu-wrap">
     <button id="spin-btn" class="menu-btn" aria-haspopup="menu" aria-expanded="false" aria-pressed="true" title="Choose shaft spin (R cycles)">
-      <span class="ico" id="spin-ico"></span><span id="spin-label">Spin</span><span class="caret">▴</span>
+      <span class="ico" id="spin-ico"></span><span id="spin-label" class="hide-sm">Clockwise</span><span class="caret">▴</span>
     </button>
     <div class="popup" id="spin-menu" role="menu" hidden>
       <button class="menu-opt" role="menuitemradio" data-spin="1" aria-checked="true">
@@ -138,9 +146,21 @@
     </div>
   </div>
 
-  <button id="sound" aria-pressed="false" title="Toggle Shepard-tone soundscape (M)">Sound</button>
-  <label title="Speed of everything">Speed <input id="speed" type="range" min="0" max="2" step="0.05" value="1"></label>
-  <span class="hint">Drag · Q/E roll</span>
+  <div class="menu-wrap">
+    <button id="speed-btn" class="menu-btn" aria-haspopup="true" aria-expanded="false" title="Playback speed">
+      <span id="speed-label">1×</span><span class="caret">▴</span>
+    </button>
+    <div class="popup speed-pop" id="speed-menu" hidden>
+      <div class="speed-row"><span>Speed</span><span id="speed-val">1.0×</span></div>
+      <input id="speed" type="range" min="0" max="2" step="0.05" value="1">
+    </div>
+  </div>
+
+  <button id="sound" class="icon-btn" aria-pressed="false" aria-label="Toggle Shepard-tone soundscape" title="Toggle Shepard-tone soundscape (M)">
+    <svg class="ico" id="sound-ico-off" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6v4h3l3.5 3V3L5.5 6h-3zM11.5 6l3 4M14.5 6l-3 4"/></svg>
+    <svg class="ico" id="sound-ico-on" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" hidden><path d="M2.5 6v4h3l3.5 3V3L5.5 6h-3zM11.5 5.5a3.5 3.5 0 0 1 0 5M13.5 3.5a6.2 6.2 0 0 1 0 9"/></svg>
+  </button>
+
   <span id="vrslot"></span>
 </div>
 <script type="module" src="main.js"></script>

@@ -227,7 +227,8 @@ let shepardPhase = 0;
 function toggleSound(force) {
   soundOn = typeof force === "boolean" ? force : !soundOn;
   buttons.sound.setAttribute("aria-pressed", soundOn);
-  buttons.sound.textContent = soundOn ? "Sound On" : "Sound";
+  buttons.soundOff.hidden = soundOn;
+  buttons.soundOn.hidden = !soundOn;
   if (soundOn && !audio) {
     const ctx = new AudioContext();
     const filter = ctx.createBiquadFilter();
@@ -298,19 +299,24 @@ const qDeltaZ = new THREE.Quaternion();
 const DRAG_SENS = 0.004;
 
 const buttons = {
-  film: document.getElementById("film"),
-  free: document.getElementById("free"),
+  mode: document.getElementById("mode"),
   flight: document.getElementById("flight-btn"),
   flightIco: document.getElementById("flight-ico"),
   flightLabel: document.getElementById("flight-label"),
   spin: document.getElementById("spin-btn"),
   spinIco: document.getElementById("spin-ico"),
   spinLabel: document.getElementById("spin-label"),
+  speed: document.getElementById("speed-btn"),
+  speedLabel: document.getElementById("speed-label"),
+  speedVal: document.getElementById("speed-val"),
   sound: document.getElementById("sound"),
+  soundOff: document.getElementById("sound-ico-off"),
+  soundOn: document.getElementById("sound-ico-on"),
 };
 const menus = {
   flight: { btn: buttons.flight, el: document.getElementById("flight-menu") },
   spin: { btn: buttons.spin, el: document.getElementById("spin-menu") },
+  speed: { btn: buttons.speed, el: document.getElementById("speed-menu") },
 };
 let openMenu = null;
 function closeMenus() {
@@ -331,8 +337,8 @@ function toggleMenu(key) {
 }
 
 function syncButtons() {
-  buttons.film.setAttribute("aria-pressed", state.mode === "film");
-  buttons.free.setAttribute("aria-pressed", state.mode === "free");
+  buttons.mode.setAttribute("aria-pressed", state.mode === "film");
+  buttons.mode.textContent = state.mode === "film" ? "Film" : "Free";
 
   buttons.flight.setAttribute("aria-pressed", state.flight !== "hover");
   buttons.flightLabel.textContent = FLIGHT_LABELS[state.flight];
@@ -349,6 +355,11 @@ function syncButtons() {
     opt.setAttribute("aria-checked", active);
     if (active) buttons.spinIco.innerHTML = opt.querySelector("svg").outerHTML;
   }
+
+  const s = state.speed;
+  buttons.speedLabel.textContent = `${Number.isInteger(s) ? s : s.toFixed(1)}×`;
+  buttons.speedVal.textContent = `${s.toFixed(2).replace(/0$/, "")}×`;
+  buttons.speed.setAttribute("aria-pressed", s !== 1);
 }
 function setFlight(next) {
   if (next !== "hover") state.lastFlight = next;
@@ -375,8 +386,7 @@ function setMode(mode) {
   closeMenus();
   syncButtons();
 }
-buttons.film.onclick = () => setMode("film");
-buttons.free.onclick = () => setMode("free");
+buttons.mode.onclick = () => setMode(state.mode === "film" ? "free" : "film");
 buttons.flight.onclick = (e) => {
   e.stopPropagation();
   toggleMenu("flight");
@@ -384,6 +394,10 @@ buttons.flight.onclick = (e) => {
 buttons.spin.onclick = (e) => {
   e.stopPropagation();
   toggleMenu("spin");
+};
+buttons.speed.onclick = (e) => {
+  e.stopPropagation();
+  toggleMenu("speed");
 };
 menus.flight.el.addEventListener("click", (e) => {
   const opt = e.target.closest(".menu-opt");
@@ -404,7 +418,10 @@ buttons.sound.onclick = () => toggleSound();
 syncButtons();
 
 const speedInput = document.getElementById("speed");
-speedInput.oninput = () => (state.speed = Number(speedInput.value));
+speedInput.oninput = () => {
+  state.speed = Number(speedInput.value);
+  syncButtons();
+};
 addEventListener("keydown", (e) => {
   if (e.key === "Escape" && openMenu) closeMenus();
   else if (e.key === " ") setFlight(state.flight === "hover" ? state.lastFlight : "hover");
@@ -450,10 +467,18 @@ const wake = () => {
 ["pointermove", "pointerdown", "keydown"].forEach((ev) => addEventListener(ev, wake));
 wake();
 
-// VR: the headset looks, the trigger switches between hovering and a gentle fall.
-const vrButton = VRButton.createButton(renderer);
-vrButton.id = "vr";
-document.getElementById("vrslot").append(vrButton);
+// VR: only show the VR button when the browser actually supports immersive-vr.
+if (navigator.xr?.isSessionSupported) {
+  navigator.xr
+    .isSessionSupported("immersive-vr")
+    .then((ok) => {
+      if (!ok) return;
+      const vrButton = VRButton.createButton(renderer);
+      vrButton.id = "vr";
+      document.getElementById("vrslot").append(vrButton);
+    })
+    .catch(() => {});
+}
 renderer.xr.addEventListener("sessionstart", () => setFlight("hover"));
 for (let i = 0; i < 2; i++) {
   renderer.xr.getController(i).addEventListener("select", () =>
