@@ -29,7 +29,7 @@ const MODULES_EACH_WAY = 7;    // beyond that the fog has swallowed everything
 const statusEl = document.getElementById("status");
 const hud = document.getElementById("hud");
 
-const ASSET_V = "10";
+const ASSET_V = "11";
 const [meta, bin, lightmap] = await Promise.all([
   fetch(`assets/module.json?v=${ASSET_V}`).then((r) => r.json()),
   fetch(`assets/module.bin?v=${ASSET_V}`).then((r) => r.arrayBuffer()),
@@ -128,8 +128,10 @@ const wellMaterial = new THREE.ShaderMaterial({
           u = clamp((-vPos.z / 8.0) * 0.5 + 0.5, 0.0, 1.0);
         }
       }
-      float shepardRamp = mix(1.12, 0.78, u);
-      vec3 nearAlbedo = white * tint * shepardRamp;
+      float shepardRamp = mix(1.12, 0.76, u);
+      // Keep all staircases and landings crisp uniform white; tint only the 4 outer walls.
+      float isWall = step(7.98, max(abs(vPos.x), abs(vPos.z)));
+      vec3 nearAlbedo = mix(white, white * tint * shepardRamp, isWall);
       // Mineral-tinted near the viewer, easing to unified teal abyss in the distance.
       vec3 albedo = mix(nearAlbedo, teal, smoothstep(0.0, 0.5, f));
       vec3 enc = texture2D(lightmap, vUv).rgb;
@@ -436,6 +438,19 @@ scene.add(vrRayLine);
 
 const vrHands = { left: null, right: null };
 let lastAimHit = null;
+let desktopAiming = false;
+const mouseNdc = new THREE.Vector2(0, 0);
+const desktopRaycaster = new THREE.Raycaster();
+
+function setDesktopAiming(on) {
+  desktopAiming = on;
+  renderer.domElement.classList.toggle("aiming", on);
+  buttons.flip.setAttribute("aria-pressed", on);
+  if (!on && !renderer.xr.isPresenting) {
+    reticle.visible = false;
+    lastAimHit = null;
+  }
+}
 
 // ---------- 3D VR Wrist Menu (attached to left controller, clicked with right laser) ----------
 const VR_MENU_W = 512;
@@ -761,9 +776,15 @@ function updateAimReticle(inVR) {
     ctrl.getWorldPosition(_rayOrigin);
     ctrl.getWorldQuaternion(_rayQ);
     _rayDir.set(0, 0, -1).applyQuaternion(_rayQ).normalize();
+  } else if (desktopAiming) {
+    desktopRaycaster.setFromCamera(mouseNdc, camera);
+    _rayOrigin.copy(desktopRaycaster.ray.origin);
+    _rayDir.copy(desktopRaycaster.ray.direction);
   } else {
-    camera.getWorldPosition(_rayOrigin);
-    camera.getWorldDirection(_rayDir);
+    reticle.visible = false;
+    vrRayLine.visible = false;
+    lastAimHit = null;
+    return;
   }
 
   const hit = raycastShaft(_rayOrigin.x, _rayOrigin.y, _rayOrigin.z, _rayDir.x, _rayDir.y, _rayDir.z);
@@ -946,19 +967,15 @@ const _fwd = new THREE.Vector3();
 const _glideTarget = new THREE.Vector3();
 function aimFlipGravity() {
   if (state.mode !== "explore") setMode("explore");
-  const inVR = renderer.xr.isPresenting;
-  // Prefer the exact surface the 3D reticle is sitting on; in VR, glide directly to that spot!
+  // Glide directly to the exact surface the 3D reticle is sitting on (both VR and Desktop!).
   if (lastAimHit) {
-    if (inVR) {
-      _glideTarget.set(
-        lastAimHit.px + lastAimHit.nx * (PLAYER_R + 0.04),
-        lastAimHit.py + lastAimHit.ny * (PLAYER_R + 0.04),
-        lastAimHit.pz + lastAimHit.nz * (PLAYER_R + 0.04),
-      );
-      setGravity(lastAimHit.gravIdx, _glideTarget);
-    } else {
-      setGravity(lastAimHit.gravIdx);
-    }
+    _glideTarget.set(
+      lastAimHit.px + lastAimHit.nx * (PLAYER_R + 0.04),
+      lastAimHit.py + lastAimHit.ny * (PLAYER_R + 0.04),
+      lastAimHit.pz + lastAimHit.nz * (PLAYER_R + 0.04),
+    );
+    setGravity(lastAimHit.gravIdx, _glideTarget);
+    if (!renderer.xr.isPresenting) setDesktopAiming(false);
     return;
   }
   const ctrl = renderer.xr.isPresenting ? vrHands.right : null;
@@ -1001,13 +1018,14 @@ function setMode(mode) {
     vignetteEl.classList.remove("on");
   }
   state.mode = mode;
+  setDesktopAiming(false);
   closeMenus();
   syncButtons();
 }
 
 buttons.mode.onclick = () => setMode(state.mode === "drift" ? "explore" : "drift");
 buttons.reset.onclick = () => resetDriftShot();
-buttons.flip.onclick = () => aimFlipGravity();
+buttons.flip.onclick = () => setDesktopAiming(!desktopAiming);
 buttons.flight.onclick = (e) => {
   e.stopPropagation();
   toggleMenu("flight");
@@ -1058,7 +1076,10 @@ addEventListener("keydown", (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key.toLowerCase();
   keys.add(k);
-  if (e.key === "Escape" && openMenu) closeMenus();
+  if (e.key === "Escape" && (openMenu || desktopAiming)) {
+    closeMenus();
+    setDesktopAiming(false);
+  }
   else if (e.key === "Tab") setMode(state.mode === "drift" ? "explore" : "drift");
   else if (k === "m") toggleSound();
   else if (state.mode === "drift") {
@@ -1071,7 +1092,7 @@ addEventListener("keydown", (e) => {
     } else return;
   } else {
     // Explore mode shortcuts
-    if (k === "g") aimFlipGravity();
+    if (k === "g") setDesktopAiming(!desktopAiming);
     else if (e.key >= "0" && e.key <= "6") setGravity(Number(e.key));
     else if (e.key === " " && state.gravity !== 0 && player.grounded) {
       player.vel.addScaledVector(player.up, JUMP_SPEED);
@@ -1090,10 +1111,17 @@ addEventListener("blur", () => keys.clear());
 // dragging up/down pitches endlessly over the top or bottom.
 let drag = null;
 renderer.domElement.addEventListener("pointerdown", (e) => {
+  if (desktopAiming && state.mode === "explore" && !renderer.xr.isPresenting) {
+    mouseNdc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+    updateAimReticle(false);
+    aimFlipGravity();
+    return;
+  }
   drag = { x: e.clientX, y: e.clientY };
   renderer.domElement.setPointerCapture(e.pointerId);
 });
 renderer.domElement.addEventListener("pointermove", (e) => {
+  mouseNdc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   if (!drag) return;
   const dx = e.clientX - drag.x;
   const dy = e.clientY - drag.y;
@@ -1462,10 +1490,19 @@ function stepExplore(rawDt, inVR, vrInput) {
         player.glideActive = false;
         player.grounded = true;
       }
-      // Wrap Y cleanly and place VR rig without fighting stair collisions mid-glide
+      // Wrap Y cleanly and place rig without fighting stair collisions mid-glide
       player.pos.y = (((player.pos.y % H) + H) % H) - H;
-      rig.position.copy(player.pos);
-      rig.quaternion.copy(player.vrQuat);
+      if (inVR) {
+        rig.position.copy(player.pos);
+        rig.quaternion.copy(player.vrQuat);
+      } else {
+        const targetEye = EYE_HEIGHT;
+        player.eyeOff += (targetEye - player.eyeOff) * (1 - Math.exp(-8 * dt));
+        rig.position.copy(player.pos).addScaledVector(player.up, player.eyeOff);
+        pushOutPoint(rig.position, HEAD_R);
+        rig.quaternion.identity();
+        camera.quaternion.copy(qLook);
+      }
       if (player.flipT >= 1) vignetteEl.classList.remove("on");
       return 0;
     }

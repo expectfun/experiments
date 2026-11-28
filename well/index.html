@@ -91,16 +91,9 @@
   .grav-num { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 14px; text-align: center; opacity: 0.9; }
   #vrslot:empty { display: none; }
   #vr { position: static !important; width: auto !important; left: auto !important; bottom: auto !important; opacity: 1 !important; }
+  canvas.aiming { cursor: crosshair !important; }
   body[data-mode="drift"] .only-explore { display: none !important; }
   body[data-mode="explore"] .only-drift { display: none !important; }
-  #aim {
-    position: fixed; left: 50%; top: 50%;
-    width: 6px; height: 6px; margin: -3px 0 0 -3px;
-    border-radius: 50%;
-    border: 1.5px solid rgba(225, 245, 245, 0.55);
-    pointer-events: none;
-    transition: opacity 0.3s;
-  }
   #vignette {
     position: fixed; inset: 0; pointer-events: none;
     background: radial-gradient(circle, transparent 42%, rgba(0, 12, 14, 0.85) 100%);
@@ -135,9 +128,8 @@
 </head>
 <body data-mode="drift">
 <div id="status">Loading the well…</div>
-<div id="aim" class="only-explore"></div>
 <div id="vignette"></div>
-<div id="explore-hint" class="only-explore">WASD move · Drag look · G flip gravity to aim · 0 float · 1–6 gravities</div>
+<div id="explore-hint" class="only-explore">WASD move · Drag look · G aim &amp; jump to surface · 0 float · 1–6 gravities</div>
 <div class="hud" id="hud">
   <button id="mode" aria-pressed="false" title="Switch between Drift and Explore (Tab)">Drift</button>
 
@@ -200,7 +192,7 @@
     </div>
   </div>
 
-  <button id="flip-btn" class="only-explore" title="Pull gravity toward whatever you're looking at (G)">Aim Flip</button>
+  <button id="flip-btn" class="only-explore" aria-pressed="false" title="Aim with mouse and click any surface to jump & stick (G)">Aim Jump</button>
 
   <div class="menu-wrap">
     <button id="speed-btn" class="menu-btn" aria-haspopup="true" aria-expanded="false" title="Playback speed">
@@ -231,6 +223,6 @@
   addEventListener("error", (e) => showErr(e.message || "script error"));
   addEventListener("unhandledrejection", (e) => showErr(e.reason?.message || String(e.reason)));
 </script>
-<script type="module" src="main.js?v=10"></script>
+<script type="module" src="main.js?v=11"></script>
 </body>
 </html>
