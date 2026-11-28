@@ -29,7 +29,7 @@ const MODULES_EACH_WAY = 7;    // beyond that the fog has swallowed everything
 const statusEl = document.getElementById("status");
 const hud = document.getElementById("hud");
 
-const ASSET_V = "7";
+const ASSET_V = "8";
 const [meta, bin, lightmap] = await Promise.all([
   fetch(`assets/module.json?v=${ASSET_V}`).then((r) => r.json()),
   fetch(`assets/module.bin?v=${ASSET_V}`).then((r) => r.arrayBuffer()),
@@ -354,8 +354,9 @@ const qDeltaZ = new THREE.Quaternion();
 const DRAG_SENS = 0.004;
 
 // Explore player physics state
-const PLAYER_R = 0.44;
-const EYE_HEIGHT = 1.15; // added along current "up" when gravity is active (total ~1.6 m)
+const PLAYER_R = 0.45;   // ball-like collision radius: keeps eye ~0.45 m clear of every surface
+const EYE_HEIGHT = 0.35; // gentle desktop offset above ball center; VR uses ball center directly
+const HEAD_R = 0.26;     // minimum eye clearance so neither VR leaning nor ceilings can clip textures
 const STEP_UP = 0.58;    // smooth step-up over 0.5 m monumental steps in any gravity
 const GRAV_ACCEL = 11.0;
 const WALK_SPEED = 5.0;
@@ -1076,6 +1077,56 @@ function resolveCollisions(gravDir) {
   }
 }
 
+const _eyeWorld = new THREE.Vector3();
+const _headOff = new THREE.Vector3();
+
+function pushOutPoint(pos, r) {
+  const limit = SHAFT_WALL - r;
+  if (pos.x < -limit) pos.x = -limit;
+  else if (pos.x > limit) pos.x = limit;
+  if (pos.z < -limit) pos.z = -limit;
+  else if (pos.z > limit) pos.z = limit;
+
+  for (let pass = 0; pass < 2; pass++) {
+    for (let k = -1; k <= 1; k++) {
+      const dy = -k * H;
+      for (let i = 0; i < moduleBoxes.length; i++) {
+        const b = moduleBoxes[i];
+        const minY = b.minY + dy, maxY = b.maxY + dy;
+        if (pos.y + r <= minY || pos.y - r >= maxY) continue;
+        if (pos.x + r <= b.minX || pos.x - r >= b.maxX) continue;
+        if (pos.z + r <= b.minZ || pos.z - r >= b.maxZ) continue;
+        _closest.set(
+          Math.max(b.minX, Math.min(pos.x, b.maxX)),
+          Math.max(minY, Math.min(pos.y, maxY)),
+          Math.max(b.minZ, Math.min(pos.z, b.maxZ)),
+        );
+        _diff.subVectors(pos, _closest);
+        const distSq = _diff.lengthSq();
+        if (distSq >= r * r) continue;
+        if (distSq > 1e-8) {
+          const dist = Math.sqrt(distSq);
+          const pen = r - dist;
+          pos.x += (_diff.x / dist) * pen;
+          pos.y += (_diff.y / dist) * pen;
+          pos.z += (_diff.z / dist) * pen;
+        } else {
+          const px0 = pos.x - b.minX, px1 = b.maxX - pos.x;
+          const py0 = pos.y - minY, py1 = maxY - pos.y;
+          const pz0 = pos.z - b.minZ, pz1 = b.maxZ - pos.z;
+          const m = Math.min(px0, px1, py0, py1, pz0, pz1);
+          if (m === px0) pos.x = b.minX - r;
+          else if (m === px1) pos.x = b.maxX + r;
+          else if (m === py0) pos.y = minY - r;
+          else if (m === py1) pos.y = maxY + r;
+          else if (m === pz0) pos.z = b.minZ - r;
+          else pos.z = b.maxZ + r;
+        }
+      }
+    }
+  }
+}
+
 function stepExplore(rawDt, inVR, vrInput) {
   const dt = Math.min(rawDt, 0.05);
 
@@ -1147,16 +1198,22 @@ function stepExplore(rawDt, inVR, vrInput) {
   // Seamless endless vertical wrap modulo one module height
   player.pos.y = (((player.pos.y % H) + H) % H) - H;
 
-  // Smooth eye height offset above collision sphere
+  // Smooth eye height offset above collision sphere (desktop only; VR stays at ball center)
   const targetEye = !inVR && gravDir ? EYE_HEIGHT : 0;
   player.eyeOff += (targetEye - player.eyeOff) * (1 - Math.exp(-8 * dt));
 
   if (inVR) {
+    // Keep rig at ball-center height (never subtract PLAYER_R into the floor), and
+    // push rig out if leaning the headset would poke the eye through any surface.
     rig.position.copy(player.pos);
-    if (gravDir) rig.position.addScaledVector(player.up, -PLAYER_R);
     rig.quaternion.copy(player.vrQuat);
+    _headOff.copy(camera.position).applyQuaternion(rig.quaternion);
+    _eyeWorld.copy(rig.position).add(_headOff);
+    pushOutPoint(_eyeWorld, HEAD_R);
+    rig.position.copy(_eyeWorld).sub(_headOff);
   } else {
     rig.position.copy(player.pos).addScaledVector(player.up, player.eyeOff);
+    pushOutPoint(rig.position, HEAD_R);
     rig.quaternion.identity();
     camera.quaternion.copy(qLook);
   }
