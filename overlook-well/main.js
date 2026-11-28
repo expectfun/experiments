@@ -29,7 +29,7 @@ const MODULES_EACH_WAY = 7;    // beyond that the fog has swallowed everything
 const statusEl = document.getElementById("status");
 const hud = document.getElementById("hud");
 
-const ASSET_V = "4";
+const ASSET_V = "5";
 const [meta, bin, lightmap] = await Promise.all([
   fetch(`assets/module.json?v=${ASSET_V}`).then((r) => r.json()),
   fetch(`assets/module.bin?v=${ASSET_V}`).then((r) => r.arrayBuffer()),
@@ -272,13 +272,64 @@ function updateShepard(dt, velocityNorm) {
   }
 }
 
-// ---------- Viewing modes ----------
+// ---------- Shaft collision boxes (exact match to build_shaft.py) ----------
+// Used in Explore mode so the player can fly around stairs and walk on any of the
+// 6 cardinal orientations (top, underside, and all four walls).
+const SHAFT_HALF = 7.0;
+const SHAFT_BAND = 2.0;
+const SHAFT_WALL = SHAFT_HALF + SHAFT_BAND / 2; // 8.0 m inner wall face
+const SHAFT_STEP = 0.5;
+const SHAFT_SLAB = 1.0;
+const moduleBoxes = (() => {
+  const boxes = [];
+  const run = 2 * SHAFT_HALF - SHAFT_BAND;
+  const nSteps = Math.round(run / SHAFT_STEP);
+  const tread = run / nSteps;
+  let sx = -SHAFT_HALF, sy = SHAFT_HALF, ux = 1, uy = 0;
+  const pushBlenderBox = (cx, cy, bx, by, z0, z1) => {
+    // Blender (x, y, z) -> Three.js (x, z, -y)
+    boxes.push({
+      minX: cx - bx / 2,
+      maxX: cx + bx / 2,
+      minY: z0,
+      maxY: z1,
+      minZ: -(cy + by / 2),
+      maxZ: -(cy - by / 2),
+    });
+  };
+  for (let arm = 0; arm < 4; arm++) {
+    pushBlenderBox(sx, sy, SHAFT_BAND, SHAFT_BAND, -SHAFT_SLAB, 0);
+    for (let j = 0; j < nSteps; j++) {
+      const dist = SHAFT_BAND / 2 + tread * (j + 0.5);
+      const cx = sx + ux * dist;
+      const cy = sy + uy * dist;
+      const bx = Math.abs(ux) * tread + Math.abs(uy) * SHAFT_BAND;
+      const by = Math.abs(uy) * tread + Math.abs(ux) * SHAFT_BAND;
+      const zTop = -(j + 1) * SHAFT_STEP;
+      pushBlenderBox(cx, cy, bx, by, zTop - SHAFT_SLAB, zTop);
+    }
+    [sx, sy] = [sy, -sx];
+    [ux, uy] = [uy, -ux];
+  }
+  return boxes;
+})();
+
+// ---------- Viewing & Explore modes ----------
 const FLIGHT_LABELS = { down: "Fall", up: "Rise", tide: "Tide", hover: "Hover" };
 const SPIN_MODES = [1, -1, 0];
 const SPIN_LABELS = { 1: "Clockwise", "-1": "Counter", 0: "No spin" };
+const GRAVITIES = [
+  null,                         // 0: Float (Zero-G)
+  new THREE.Vector3(0, -1, 0),  // 1: orange side (-Y)
+  new THREE.Vector3(0, 1, 0),   // 2: teal side (+Y)
+  new THREE.Vector3(-1, 0, 0),  // 3: wall 3
+  new THREE.Vector3(1, 0, 0),   // 4: wall 4
+  new THREE.Vector3(0, 0, -1),  // 5: wall 5
+  new THREE.Vector3(0, 0, 1),   // 6: wall 6
+];
 
 const state = {
-  mode: "film",
+  mode: "drift",
   flight: "down",
   lastFlight: "down",
   spinDir: 1,
@@ -287,17 +338,48 @@ const state = {
   t: 0,
   tideT: 0,
   fall: 0,
+  gravity: 0,
+  lastGravity: 1,
 };
+
 const Y = new THREE.Vector3(0, 1, 0);
 const X = new THREE.Vector3(1, 0, 0);
 const Z = new THREE.Vector3(0, 0, 1);
 const qDown = new THREE.Quaternion().setFromAxisAngle(X, -Math.PI / 2);
 const qSpin = new THREE.Quaternion();
-const qLook = qDown.clone(); // camera orientation (relative to shaft spin)
+const qLook = qDown.clone(); // camera orientation (relative to shaft spin in Drift; world-relative in Explore)
 const qDeltaY = new THREE.Quaternion();
 const qDeltaX = new THREE.Quaternion();
 const qDeltaZ = new THREE.Quaternion();
 const DRAG_SENS = 0.004;
+
+// Explore player physics state
+const PLAYER_R = 0.44;
+const EYE_HEIGHT = 1.15; // added along current "up" when gravity is active (total ~1.6 m)
+const STEP_UP = 0.58;    // smooth step-up over 0.5 m monumental steps in any gravity
+const GRAV_ACCEL = 11.0;
+const WALK_SPEED = 5.0;
+const FLY_SPEED = 6.5;
+const JUMP_SPEED = 5.8;
+
+const player = {
+  pos: new THREE.Vector3(0, -H / 2, 0),
+  vel: new THREE.Vector3(),
+  grounded: false,
+  eyeOff: 0,
+  up: new THREE.Vector3(0, 1, 0),
+  // Smooth gravity-flip slerp (used for both Desktop qLook and VR rig.quaternion)
+  flipT: 1,
+  flipDur: 0.55,
+  flipFrom: new THREE.Quaternion(),
+  flipTo: new THREE.Quaternion(),
+  vrQuat: new THREE.Quaternion(),
+  vrSnapReady: true,
+  vrLeftPressed: false,
+};
+
+const vignetteEl = document.getElementById("vignette");
+const keys = new Set();
 
 const buttons = {
   mode: document.getElementById("mode"),
@@ -307,16 +389,21 @@ const buttons = {
   spin: document.getElementById("spin-btn"),
   spinIco: document.getElementById("spin-ico"),
   spinLabel: document.getElementById("spin-label"),
+  grav: document.getElementById("grav-btn"),
+  gravLabel: document.getElementById("grav-label"),
+  flip: document.getElementById("flip-btn"),
   speed: document.getElementById("speed-btn"),
   speedLabel: document.getElementById("speed-label"),
   speedVal: document.getElementById("speed-val"),
   sound: document.getElementById("sound"),
   soundOff: document.getElementById("sound-ico-off"),
   soundOn: document.getElementById("sound-ico-on"),
+  reset: document.getElementById("reset"),
 };
 const menus = {
   flight: { btn: buttons.flight, el: document.getElementById("flight-menu") },
   spin: { btn: buttons.spin, el: document.getElementById("spin-menu") },
+  grav: { btn: buttons.grav, el: document.getElementById("grav-menu") },
   speed: { btn: buttons.speed, el: document.getElementById("speed-menu") },
 };
 let openMenu = null;
@@ -338,8 +425,9 @@ function toggleMenu(key) {
 }
 
 function syncButtons() {
-  buttons.mode.setAttribute("aria-pressed", state.mode === "film");
-  buttons.mode.textContent = state.mode === "film" ? "Film" : "Free";
+  document.body.dataset.mode = state.mode;
+  buttons.mode.setAttribute("aria-pressed", state.mode === "explore");
+  buttons.mode.textContent = state.mode === "explore" ? "Explore" : "Drift";
 
   buttons.flight.setAttribute("aria-pressed", state.flight !== "hover");
   buttons.flightLabel.textContent = FLIGHT_LABELS[state.flight];
@@ -357,11 +445,18 @@ function syncButtons() {
     if (active) buttons.spinIco.innerHTML = opt.querySelector("svg").outerHTML;
   }
 
+  buttons.grav.setAttribute("aria-pressed", state.gravity !== 0);
+  buttons.gravLabel.textContent = state.gravity === 0 ? "0 · Float" : `Gravity ${state.gravity}`;
+  for (const opt of menus.grav.el.querySelectorAll(".menu-opt")) {
+    opt.setAttribute("aria-checked", Number(opt.dataset.grav) === state.gravity);
+  }
+
   const s = state.speed;
   buttons.speedLabel.textContent = `${Number.isInteger(s) ? s : s.toFixed(1)}×`;
   buttons.speedVal.textContent = `${s.toFixed(2).replace(/0$/, "")}×`;
   buttons.speed.setAttribute("aria-pressed", s !== 1);
 }
+
 function setFlight(next) {
   if (next !== "hover") state.lastFlight = next;
   state.flight = next;
@@ -371,23 +466,94 @@ function setSpin(dir) {
   state.spinDir = dir;
   syncButtons();
 }
-function setMode(mode) {
-  state.mode = mode;
-  if (mode === "film") {
-    // Return to the film's straight-down shot with forward spin and fall.
-    qLook.copy(qDown);
-    state.spinAngle = (state.t / loopSeconds) * (Math.PI / 2);
-    state.spinDir = 1;
-    state.flight = "down";
-    state.lastFlight = "down";
-  } else {
-    // Keep the exact current view and stop spin (user can re-enable Spin freely).
-    state.spinDir = 0;
-  }
+function resetDriftShot() {
+  qLook.copy(qDown);
+  state.spinAngle = (state.t / loopSeconds) * (Math.PI / 2);
+  state.spinDir = 1;
+  state.flight = "down";
+  state.lastFlight = "down";
   closeMenus();
   syncButtons();
 }
-buttons.mode.onclick = () => setMode(state.mode === "film" ? "free" : "film");
+
+const _curUp = new THREE.Vector3();
+const _targetUp = new THREE.Vector3();
+const _alignQ = new THREE.Quaternion();
+const _rightAxis = new THREE.Vector3();
+
+function setGravity(idx) {
+  if (idx === state.gravity) return;
+  if (idx !== 0) state.lastGravity = idx;
+  state.gravity = idx;
+  player.grounded = false;
+
+  if (idx !== 0) {
+    _targetUp.copy(GRAVITIES[idx]).negate();
+    const inVR = renderer.xr.isPresenting;
+    const baseQ = inVR ? player.vrQuat : qLook;
+    _curUp.set(0, 1, 0).applyQuaternion(baseQ);
+    const dot = _curUp.dot(_targetUp);
+    if (dot < -0.999) {
+      // Exact 180-degree flip: somersault cleanly around local right axis.
+      _rightAxis.set(1, 0, 0).applyQuaternion(baseQ).normalize();
+      _alignQ.setFromAxisAngle(_rightAxis, Math.PI);
+    } else {
+      _alignQ.setFromUnitVectors(_curUp, _targetUp);
+    }
+    player.flipFrom.copy(baseQ);
+    player.flipTo.copy(_alignQ).multiply(baseQ).normalize();
+    player.flipT = 0;
+    player.up.copy(_targetUp);
+    vignetteEl.classList.add("on");
+  }
+  syncButtons();
+}
+
+const _fwd = new THREE.Vector3();
+function aimFlipGravity() {
+  if (state.mode !== "explore") setMode("explore");
+  // Pick the cardinal gravity direction closest to where the viewer is looking.
+  camera.getWorldDirection(_fwd);
+  let best = 1;
+  let bestDot = -2;
+  for (let i = 1; i <= 6; i++) {
+    const d = _fwd.dot(GRAVITIES[i]);
+    if (d > bestDot) {
+      bestDot = d;
+      best = i;
+    }
+  }
+  setGravity(best);
+}
+
+function setMode(mode) {
+  if (mode === state.mode) return;
+  if (mode === "explore") {
+    // Carry the exact current view and vertical position seamlessly into Explore.
+    qSpin.setFromAxisAngle(Y, state.spinAngle);
+    qLook.premultiply(qSpin).normalize();
+    player.pos.set(0, -(((state.fall % H) + H) % H), 0);
+    player.vel.set(0, 0, 0);
+    player.grounded = false;
+    player.eyeOff = 0;
+    player.flipT = 1;
+    player.vrQuat.identity();
+    state.gravity = 0;
+  } else {
+    // Return to Drift from the current vertical position and view.
+    state.fall = -player.pos.y;
+    state.spinAngle = 0;
+    rig.quaternion.identity();
+    vignetteEl.classList.remove("on");
+  }
+  state.mode = mode;
+  closeMenus();
+  syncButtons();
+}
+
+buttons.mode.onclick = () => setMode(state.mode === "drift" ? "explore" : "drift");
+buttons.reset.onclick = () => resetDriftShot();
+buttons.flip.onclick = () => aimFlipGravity();
 buttons.flight.onclick = (e) => {
   e.stopPropagation();
   toggleMenu("flight");
@@ -395,6 +561,10 @@ buttons.flight.onclick = (e) => {
 buttons.spin.onclick = (e) => {
   e.stopPropagation();
   toggleMenu("spin");
+};
+buttons.grav.onclick = (e) => {
+  e.stopPropagation();
+  toggleMenu("grav");
 };
 buttons.speed.onclick = (e) => {
   e.stopPropagation();
@@ -412,6 +582,12 @@ menus.spin.el.addEventListener("click", (e) => {
   setSpin(Number(opt.dataset.spin));
   closeMenus();
 });
+menus.grav.el.addEventListener("click", (e) => {
+  const opt = e.target.closest(".menu-opt");
+  if (!opt) return;
+  setGravity(Number(opt.dataset.grav));
+  closeMenus();
+});
 addEventListener("pointerdown", (e) => {
   if (openMenu && !e.target.closest(".menu-wrap")) closeMenus();
 });
@@ -423,19 +599,36 @@ speedInput.oninput = () => {
   state.speed = Number(speedInput.value);
   syncButtons();
 };
+
 addEventListener("keydown", (e) => {
+  const k = e.key.toLowerCase();
+  keys.add(k);
   if (e.key === "Escape" && openMenu) closeMenus();
-  else if (e.key === " ") setFlight(state.flight === "hover" ? state.lastFlight : "hover");
-  else if (e.key === "f") setMode("film");
-  else if (e.key === "l") setMode("free");
-  else if (e.key === "r") setSpin(SPIN_MODES[(SPIN_MODES.indexOf(state.spinDir) + 1) % SPIN_MODES.length]);
-  else if (e.key === "m") toggleSound();
-  else if (e.key === "q" || e.key === "e") {
-    qDeltaZ.setFromAxisAngle(Z, e.key === "q" ? 0.08 : -0.08);
-    qLook.multiply(qDeltaZ).normalize();
-  } else return;
+  else if (e.key === "Tab") setMode(state.mode === "drift" ? "explore" : "drift");
+  else if (k === "m") toggleSound();
+  else if (state.mode === "drift") {
+    if (e.key === " ") setFlight(state.flight === "hover" ? state.lastFlight : "hover");
+    else if (k === "f") resetDriftShot();
+    else if (k === "r") setSpin(SPIN_MODES[(SPIN_MODES.indexOf(state.spinDir) + 1) % SPIN_MODES.length]);
+    else if (k === "q" || k === "e") {
+      qDeltaZ.setFromAxisAngle(Z, k === "q" ? 0.08 : -0.08);
+      qLook.multiply(qDeltaZ).normalize();
+    } else return;
+  } else {
+    // Explore mode shortcuts
+    if (k === "g") aimFlipGravity();
+    else if (e.key >= "0" && e.key <= "6") setGravity(Number(e.key));
+    else if (e.key === " " && state.gravity !== 0 && player.grounded) {
+      player.vel.addScaledVector(player.up, JUMP_SPEED);
+      player.grounded = false;
+    } else if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright", " ", "shift", "q", "e"].includes(k)) {
+      // handled continuously in the loop
+    } else return;
+  }
   e.preventDefault();
 });
+addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
+addEventListener("blur", () => keys.clear());
 
 // Drag to look, always relative to the camera's own current axes (no fixed "up",
 // no pitch clamp). Dragging left/right turns your head horizontally on screen;
@@ -449,9 +642,19 @@ renderer.domElement.addEventListener("pointermove", (e) => {
   if (!drag) return;
   const dx = e.clientX - drag.x;
   const dy = e.clientY - drag.y;
-  qDeltaY.setFromAxisAngle(Y, dx * DRAG_SENS);
-  qDeltaX.setFromAxisAngle(X, dy * DRAG_SENS);
-  qLook.multiply(qDeltaY).multiply(qDeltaX).normalize();
+  if (player.flipT >= 1) {
+    if (state.mode === "explore" && state.gravity !== 0) {
+      // In Walk mode: horizontal drag turns around your current "up", vertical pitches head.
+      qDeltaY.setFromAxisAngle(player.up, dx * DRAG_SENS);
+      qDeltaX.setFromAxisAngle(X, dy * DRAG_SENS);
+      qLook.premultiply(qDeltaY).multiply(qDeltaX).normalize();
+    } else {
+      // Drift or Zero-G: pure gravity-free camera-local rotation.
+      qDeltaY.setFromAxisAngle(Y, dx * DRAG_SENS);
+      qDeltaX.setFromAxisAngle(X, dy * DRAG_SENS);
+      qLook.multiply(qDeltaY).multiply(qDeltaX).normalize();
+    }
+  }
   drag = { x: e.clientX, y: e.clientY };
 });
 renderer.domElement.addEventListener("pointerup", () => (drag = null));
@@ -480,11 +683,253 @@ if (navigator.xr?.isSessionSupported) {
     })
     .catch(() => {});
 }
-renderer.xr.addEventListener("sessionstart", () => setFlight("hover"));
+renderer.xr.addEventListener("sessionstart", () => {
+  setMode("explore");
+  setGravity(0);
+});
 for (let i = 0; i < 2; i++) {
-  renderer.xr.getController(i).addEventListener("select", () =>
-    setFlight(state.flight === "hover" ? state.lastFlight : "hover"),
-  );
+  renderer.xr.getController(i).addEventListener("select", () => {
+    if (state.mode === "explore") aimFlipGravity();
+    else setFlight(state.flight === "hover" ? state.lastFlight : "hover");
+  });
+}
+
+// ---------- Explore collision & movement solver ----------
+const _closest = new THREE.Vector3();
+const _diff = new THREE.Vector3();
+const _move = new THREE.Vector3();
+const _camFwd = new THREE.Vector3();
+const _camRight = new THREE.Vector3();
+const _camUp = new THREE.Vector3();
+const _testPos = new THREE.Vector3();
+
+function hitsAnyBox(pos, r) {
+  const limit = SHAFT_WALL - r;
+  if (Math.abs(pos.x) > limit || Math.abs(pos.z) > limit) return true;
+  for (let k = -1; k <= 1; k++) {
+    const dy = -k * H;
+    for (let i = 0; i < moduleBoxes.length; i++) {
+      const b = moduleBoxes[i];
+      const minY = b.minY + dy, maxY = b.maxY + dy;
+      if (pos.y + r <= minY || pos.y - r >= maxY) continue;
+      if (pos.x + r <= b.minX || pos.x - r >= b.maxX) continue;
+      if (pos.z + r <= b.minZ || pos.z - r >= b.maxZ) continue;
+      const cx = Math.max(b.minX, Math.min(pos.x, b.maxX));
+      const cy = Math.max(minY, Math.min(pos.y, maxY));
+      const cz = Math.max(b.minZ, Math.min(pos.z, b.maxZ));
+      const dx = pos.x - cx, ddy = pos.y - cy, dz = pos.z - cz;
+      if (dx * dx + ddy * ddy + dz * dz < r * r) return true;
+    }
+  }
+  return false;
+}
+
+function resolveCollisions(gravDir) {
+  const r = PLAYER_R;
+  const limit = SHAFT_WALL - r;
+  player.grounded = false;
+
+  // Outer shaft walls
+  if (player.pos.x < -limit) {
+    player.pos.x = -limit;
+    if (player.vel.x < 0) player.vel.x = 0;
+    if (gravDir && gravDir.x < -0.5) player.grounded = true;
+  } else if (player.pos.x > limit) {
+    player.pos.x = limit;
+    if (player.vel.x > 0) player.vel.x = 0;
+    if (gravDir && gravDir.x > 0.5) player.grounded = true;
+  }
+  if (player.pos.z < -limit) {
+    player.pos.z = -limit;
+    if (player.vel.z < 0) player.vel.z = 0;
+    if (gravDir && gravDir.z < -0.5) player.grounded = true;
+  } else if (player.pos.z > limit) {
+    player.pos.z = limit;
+    if (player.vel.z > 0) player.vel.z = 0;
+    if (gravDir && gravDir.z > 0.5) player.grounded = true;
+  }
+
+  // Stair & landing AABBs across nearby modules
+  for (let pass = 0; pass < 2; pass++) {
+    for (let k = -1; k <= 1; k++) {
+      const dy = -k * H;
+      for (let i = 0; i < moduleBoxes.length; i++) {
+        const b = moduleBoxes[i];
+        const minY = b.minY + dy, maxY = b.maxY + dy;
+        if (player.pos.y + r <= minY || player.pos.y - r >= maxY) continue;
+        if (player.pos.x + r <= b.minX || player.pos.x - r >= b.maxX) continue;
+        if (player.pos.z + r <= b.minZ || player.pos.z - r >= b.maxZ) continue;
+
+        _closest.set(
+          Math.max(b.minX, Math.min(player.pos.x, b.maxX)),
+          Math.max(minY, Math.min(player.pos.y, maxY)),
+          Math.max(b.minZ, Math.min(player.pos.z, b.maxZ)),
+        );
+        _diff.subVectors(player.pos, _closest);
+        const distSq = _diff.lengthSq();
+        if (distSq >= r * r) continue;
+
+        let nx, ny, nz, pen;
+        if (distSq > 1e-8) {
+          const dist = Math.sqrt(distSq);
+          nx = _diff.x / dist;
+          ny = _diff.y / dist;
+          nz = _diff.z / dist;
+          pen = r - dist;
+        } else {
+          // Sphere center inside box: push out along shallowest axis
+          const px0 = player.pos.x - b.minX, px1 = b.maxX - player.pos.x;
+          const py0 = player.pos.y - minY, py1 = maxY - player.pos.y;
+          const pz0 = player.pos.z - b.minZ, pz1 = b.maxZ - player.pos.z;
+          const m = Math.min(px0, px1, py0, py1, pz0, pz1);
+          nx = ny = nz = 0;
+          if (m === px0) nx = -1;
+          else if (m === px1) nx = 1;
+          else if (m === py0) ny = -1;
+          else if (m === py1) ny = 1;
+          else if (m === pz0) nz = -1;
+          else nz = 1;
+          pen = m + r;
+        }
+
+        // Smooth step-up: if walking into a vertical face of a 0.5 m step, climb it.
+        if (gravDir && Math.abs(nx * player.up.x + ny * player.up.y + nz * player.up.z) < 0.35) {
+          _testPos.copy(player.pos).addScaledVector(player.up, STEP_UP);
+          if (!hitsAnyBox(_testPos, r * 0.92)) {
+            player.pos.addScaledVector(player.up, Math.min(STEP_UP, pen + 0.14));
+            player.grounded = true;
+            continue;
+          }
+        }
+
+        player.pos.x += nx * pen;
+        player.pos.y += ny * pen;
+        player.pos.z += nz * pen;
+        const vn = player.vel.x * nx + player.vel.y * ny + player.vel.z * nz;
+        if (vn < 0) {
+          player.vel.x -= vn * nx;
+          player.vel.y -= vn * ny;
+          player.vel.z -= vn * nz;
+        }
+        if (gravDir && nx * player.up.x + ny * player.up.y + nz * player.up.z > 0.65) {
+          player.grounded = true;
+        }
+      }
+    }
+  }
+}
+
+function stepExplore(rawDt, inVR) {
+  const dt = Math.min(rawDt, 0.05);
+
+  // Smooth gravity-flip orientation slerp
+  if (player.flipT < 1) {
+    player.flipT = Math.min(1, player.flipT + dt / player.flipDur);
+    const s = player.flipT * player.flipT * (3 - 2 * player.flipT);
+    if (inVR) player.vrQuat.slerpQuaternions(player.flipFrom, player.flipTo, s);
+    else qLook.slerpQuaternions(player.flipFrom, player.flipTo, s);
+    if (player.flipT >= 1) vignetteEl.classList.remove("on");
+  }
+
+  // Gather movement input (Desktop keyboard + VR thumbsticks)
+  let inFwd = (keys.has("w") || keys.has("arrowup") ? 1 : 0) - (keys.has("s") || keys.has("arrowdown") ? 1 : 0);
+  let inRight = (keys.has("d") || keys.has("arrowright") ? 1 : 0) - (keys.has("a") || keys.has("arrowleft") ? 1 : 0);
+  let inUp = (keys.has(" ") ? 1 : 0) - (keys.has("shift") ? 1 : 0);
+
+  if (!inVR && state.gravity === 0 && player.flipT >= 1) {
+    const roll = (keys.has("q") ? 1 : 0) - (keys.has("e") ? 1 : 0);
+    if (roll !== 0) {
+      qDeltaZ.setFromAxisAngle(Z, roll * 1.8 * dt);
+      qLook.multiply(qDeltaZ).normalize();
+    }
+  }
+
+  if (inVR) {
+    const session = renderer.xr.getSession();
+    if (session) {
+      for (const src of session.inputSources) {
+        const gp = src.gamepad;
+        if (!gp) continue;
+        const ax = gp.axes.length >= 4 ? gp.axes[2] : gp.axes[0] || 0;
+        const ay = gp.axes.length >= 4 ? gp.axes[3] : gp.axes[1] || 0;
+        if (src.handedness === "left") {
+          if (Math.abs(ax) > 0.15) inRight += ax;
+          if (Math.abs(ay) > 0.15) inFwd -= ay;
+          const squeeze = gp.buttons[1]?.pressed || gp.buttons[0]?.pressed;
+          if (squeeze && !player.vrLeftPressed) {
+            setGravity(state.gravity === 0 ? state.lastGravity : 0);
+          }
+          player.vrLeftPressed = Boolean(squeeze);
+        } else if (src.handedness === "right") {
+          if (Math.abs(ax) > 0.65 && player.vrSnapReady) {
+            qDeltaY.setFromAxisAngle(player.up, -Math.sign(ax) * (Math.PI / 6));
+            player.vrQuat.premultiply(qDeltaY).normalize();
+            player.vrSnapReady = false;
+          } else if (Math.abs(ax) < 0.25) {
+            player.vrSnapReady = true;
+          }
+          if (gp.buttons[4]?.pressed && state.gravity !== 0 && player.grounded) {
+            player.vel.addScaledVector(player.up, JUMP_SPEED);
+            player.grounded = false;
+          }
+        }
+      }
+    }
+  }
+
+  // Compute movement basis from the live camera
+  camera.getWorldDirection(_camFwd);
+  _camUp.set(0, 1, 0).applyQuaternion(camera.getWorldQuaternion(qDeltaX));
+  _camRight.crossVectors(_camFwd, _camUp).normalize();
+
+  const gravDir = GRAVITIES[state.gravity];
+  if (!gravDir) {
+    // Zero-G float: 3D flight along look direction
+    _move.set(0, 0, 0)
+      .addScaledVector(_camFwd, inFwd)
+      .addScaledVector(_camRight, inRight)
+      .addScaledVector(_camUp, inUp);
+    if (_move.lengthSq() > 1) _move.normalize();
+    player.vel.lerp(_move.multiplyScalar(FLY_SPEED), 1 - Math.exp(-6 * dt));
+  } else {
+    // Walk mode: project look vectors onto current floor plane + apply gravity
+    _camFwd.addScaledVector(player.up, -_camFwd.dot(player.up));
+    if (_camFwd.lengthSq() > 1e-4) _camFwd.normalize();
+    else _camFwd.crossVectors(player.up, _camRight).normalize();
+    _camRight.crossVectors(_camFwd, player.up).normalize();
+
+    _move.set(0, 0, 0).addScaledVector(_camFwd, inFwd).addScaledVector(_camRight, inRight);
+    if (_move.lengthSq() > 1) _move.normalize();
+    _move.multiplyScalar(WALK_SPEED);
+
+    const vUp = player.vel.dot(player.up);
+    player.vel.addScaledVector(player.up, -vUp); // horizontal component
+    player.vel.lerp(_move, 1 - Math.exp(-(player.grounded ? 12 : 4) * dt));
+    player.vel.addScaledVector(player.up, vUp - GRAV_ACCEL * dt);
+  }
+
+  player.pos.addScaledVector(player.vel, dt);
+  resolveCollisions(gravDir);
+
+  // Seamless endless vertical wrap modulo one module height
+  player.pos.y = (((player.pos.y % H) + H) % H) - H;
+
+  // Smooth eye height offset above collision sphere
+  const targetEye = !inVR && gravDir ? EYE_HEIGHT : 0;
+  player.eyeOff += (targetEye - player.eyeOff) * (1 - Math.exp(-8 * dt));
+
+  if (inVR) {
+    rig.position.copy(player.pos);
+    if (gravDir) rig.position.addScaledVector(player.up, -PLAYER_R);
+    rig.quaternion.copy(player.vrQuat);
+  } else {
+    rig.position.copy(player.pos).addScaledVector(player.up, player.eyeOff);
+    rig.quaternion.identity();
+    camera.quaternion.copy(qLook);
+  }
+
+  // Feed vertical velocity into Shepard tone (-vel.y positive when falling)
+  return -player.vel.y / 4.0;
 }
 
 // The film's 18 mm lens: 90 degrees across, whatever the window's shape.
@@ -503,27 +948,35 @@ window.__well = state; // for testing
 
 renderer.setAnimationLoop(() => {
   timer.update();
-  const dt = Math.min(timer.getDelta(), 0.1) * state.speed;
+  const rawDt = Math.min(timer.getDelta(), 0.1);
+  const dt = rawDt * state.speed;
   state.t += dt;
   const inVR = renderer.xr.isPresenting;
 
-  let dir = 0;
-  if (state.flight === "down") dir = 1;
-  else if (state.flight === "up") dir = -1;
-  else if (state.flight === "tide") {
-    state.tideT += dt;
-    dir = Math.cos((state.tideT * 2 * Math.PI) / 24);
-  }
-  const baseSpeed = inVR ? VR_FALL_SPEED : (FILM_FALL_MODULES * H) / loopSeconds;
-  state.fall += dt * dir * baseSpeed;
-  rig.position.y = -(((state.fall % H) + H) % H);
   placeBalls(state.t);
-  updateShepard(dt, dir);
 
-  if (!inVR) {
-    state.spinAngle += dt * state.spinDir * (Math.PI / 2 / loopSeconds);
-    qSpin.setFromAxisAngle(Y, state.spinAngle);
-    camera.quaternion.copy(qSpin).multiply(qLook);
+  if (state.mode === "explore") {
+    const velNorm = stepExplore(rawDt, inVR);
+    updateShepard(rawDt, velNorm);
+  } else {
+    let dir = 0;
+    if (state.flight === "down") dir = 1;
+    else if (state.flight === "up") dir = -1;
+    else if (state.flight === "tide") {
+      state.tideT += dt;
+      dir = Math.cos((state.tideT * 2 * Math.PI) / 24);
+    }
+    const baseSpeed = inVR ? VR_FALL_SPEED : (FILM_FALL_MODULES * H) / loopSeconds;
+    state.fall += dt * dir * baseSpeed;
+    rig.position.set(0, -(((state.fall % H) + H) % H), 0);
+    rig.quaternion.identity();
+    updateShepard(dt, dir);
+
+    if (!inVR) {
+      state.spinAngle += dt * state.spinDir * (Math.PI / 2 / loopSeconds);
+      qSpin.setFromAxisAngle(Y, state.spinAngle);
+      camera.quaternion.copy(qSpin).multiply(qLook);
+    }
   }
   renderer.render(scene, camera);
 });
