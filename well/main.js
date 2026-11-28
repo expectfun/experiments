@@ -29,7 +29,7 @@ const MODULES_EACH_WAY = 7;    // beyond that the fog has swallowed everything
 const statusEl = document.getElementById("status");
 const hud = document.getElementById("hud");
 
-const ASSET_V = "12";
+const ASSET_V = "13";
 const [meta, bin, lightmap] = await Promise.all([
   fetch(`assets/module.json?v=${ASSET_V}`).then((r) => r.json()),
   fetch(`assets/module.bin?v=${ASSET_V}`).then((r) => r.arrayBuffer()),
@@ -291,10 +291,27 @@ function bounceBallOffShaft(pos, vel, doStairs) {
       const cz = Math.max(b.minZ, Math.min(pos.z, b.maxZ));
       const dx = pos.x - cx, ddy = pos.y - cy, dz = pos.z - cz;
       const d2 = dx * dx + ddy * ddy + dz * dz;
-      if (d2 >= BALL_R * BALL_R || d2 < 1e-8) continue;
-      const dist = Math.sqrt(d2);
-      const nx = dx / dist, ny = ddy / dist, nz = dz / dist;
-      const pen = BALL_R - dist;
+      if (d2 >= BALL_R * BALL_R) continue;
+      let nx, ny, nz, pen;
+      if (d2 > 1e-8) {
+        const dist = Math.sqrt(d2);
+        nx = dx / dist; ny = ddy / dist; nz = dz / dist;
+        pen = BALL_R - dist;
+      } else {
+        // Ball center penetrated inside box: push out along shallowest face.
+        const px0 = pos.x - b.minX, px1 = b.maxX - pos.x;
+        const py0 = pos.y - minY, py1 = maxY - pos.y;
+        const pz0 = pos.z - b.minZ, pz1 = b.maxZ - pos.z;
+        const m = Math.min(px0, px1, py0, py1, pz0, pz1);
+        nx = ny = nz = 0;
+        if (m === px0) nx = -1;
+        else if (m === px1) nx = 1;
+        else if (m === py0) ny = -1;
+        else if (m === py1) ny = 1;
+        else if (m === pz0) nz = -1;
+        else nz = 1;
+        pen = m + BALL_R;
+      }
       pos.x += nx * pen;
       pos.y += ny * pen;
       pos.z += nz * pen;
@@ -342,17 +359,25 @@ function placeBalls(t, rawDt = 0.016) {
         v.multiplyScalar(Math.exp(-5 * dt));
       } else if (hijack.gravDir) {
         v.addScaledVector(hijack.gravDir, 14.5 * dt);
-        v.multiplyScalar(Math.exp(-0.25 * dt));
+        v.multiplyScalar(Math.exp(-0.35 * dt));
+        // Cap terminal speed so falling balls never tunnel through 0.5 m steps
+        const spd2 = v.lengthSq();
+        if (spd2 > 18 * 18) v.multiplyScalar(18 / Math.sqrt(spd2));
       } else {
         // Zero-G hijack: drift lazily inward toward the open center of the shaft
         v.x += -p.x * 0.45 * dt;
         v.z += -p.z * 0.45 * dt;
         v.multiplyScalar(Math.exp(-1.6 * dt));
       }
-      p.addScaledVector(v, dt);
-      bounceBallOffShaft(p, v, Math.abs(p.y - viewerY) < 22);
+      const doStairs = Math.abs(p.y - viewerY) < 36;
+      const steps = doStairs ? Math.min(6, Math.max(1, Math.ceil((v.length() * dt) / (BALL_R * 0.6)))) : 1;
+      const subDt = dt / steps;
+      for (let s = 0; s < steps; s++) {
+        p.addScaledVector(v, subDt);
+        bounceBallOffShaft(p, v, doStairs);
+      }
     }
-    if (hijack.t >= 6.0) {
+    if (hijack.t >= 10.0) {
       for (let i = 0; i < totalBallCount; i++) hijack.retFrom[i].copy(hijack.pos[i]);
       hijack.phase = "return";
       hijack.t = 0;
