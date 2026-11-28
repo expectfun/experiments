@@ -38,6 +38,47 @@
   .hud button[aria-pressed="true"] { background: rgba(150, 220, 220, 0.18); }
   .hud label { display: flex; align-items: center; gap: 6px; }
   .hud input[type="range"] { width: 110px; accent-color: #ff6a10; }
+  .menu-wrap { position: relative; }
+  .menu-btn { display: inline-flex; align-items: center; gap: 6px; }
+  .menu-btn .caret { font-size: 9px; opacity: 0.65; }
+  .menu-btn .ico, .menu-opt .ico { width: 14px; height: 14px; flex: none; display: inline-block; }
+  .popup {
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% + 8px);
+    transform: translateX(-50%);
+    min-width: 152px;
+    padding: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    background: rgba(0, 20, 23, 0.92);
+    border: 1px solid rgba(150, 220, 220, 0.28);
+    border-radius: 10px;
+    backdrop-filter: blur(10px);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  }
+  .popup[hidden] { display: none; }
+  .menu-opt {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    text-align: left;
+    border: 1px solid transparent !important;
+    border-radius: 6px;
+    padding: 6px 9px !important;
+    white-space: nowrap;
+  }
+  .menu-opt:hover { background: rgba(150, 220, 220, 0.12); }
+  .menu-opt[aria-checked="true"] {
+    background: rgba(150, 220, 220, 0.22);
+    border-color: rgba(150, 220, 220, 0.35) !important;
+  }
+  .menu-opt .sub { margin-left: auto; font-size: 11px; opacity: 0.55; padding-left: 8px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .dot.orange { background: #ff6a10; }
+  .dot.teal { background: #14e8f5; }
   #vr { position: static !important; width: auto !important; left: auto !important; bottom: auto !important; opacity: 1 !important; }
   .hint { opacity: 0.6; }
   #status {
@@ -52,8 +93,51 @@
 <div class="hud" id="hud">
   <button id="film" aria-pressed="true" title="Reset to the film shot: falling and turning (F)">Film</button>
   <button id="free" aria-pressed="false" title="Free look without spin (L)">Free look</button>
-  <button id="flight" aria-pressed="true" title="Cycle flight direction: Fall / Tide / Rise / Hover (Space pauses)">Fall</button>
-  <button id="spin" aria-pressed="true" title="Cycle shaft spin: Forward / Reverse / Off (R)">Spin ↻</button>
+
+  <div class="menu-wrap">
+    <button id="flight-btn" class="menu-btn" aria-haspopup="menu" aria-expanded="false" aria-pressed="true" title="Choose flight direction (Space pauses)">
+      <span class="ico" id="flight-ico"></span><span id="flight-label">Fall</span><span class="caret">▴</span>
+    </button>
+    <div class="popup" id="flight-menu" role="menu" hidden>
+      <button class="menu-opt" role="menuitemradio" data-flight="down" aria-checked="true">
+        <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v11M4 9.5l4 4 4-4"/></svg>
+        <span>Fall</span><span class="dot orange" title="Toward orange side"></span>
+      </button>
+      <button class="menu-opt" role="menuitemradio" data-flight="up" aria-checked="false">
+        <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13.5v-11M4 6.5l4-4 4 4"/></svg>
+        <span>Rise</span><span class="dot teal" title="Toward teal side"></span>
+      </button>
+      <button class="menu-opt" role="menuitemradio" data-flight="tide" aria-checked="false">
+        <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3v10M2.5 5.5 5 3l2.5 2.5M11 13V3M8.5 10.5 11 13l2.5-2.5"/></svg>
+        <span>Tide</span><span class="sub">back &amp; forth</span>
+      </button>
+      <button class="menu-opt" role="menuitemradio" data-flight="hover" aria-checked="false">
+        <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5.5 3.5v9M10.5 3.5v9"/></svg>
+        <span>Hover</span><span class="sub">still</span>
+      </button>
+    </div>
+  </div>
+
+  <div class="menu-wrap">
+    <button id="spin-btn" class="menu-btn" aria-haspopup="menu" aria-expanded="false" aria-pressed="true" title="Choose shaft spin (R cycles)">
+      <span class="ico" id="spin-ico"></span><span id="spin-label">Spin</span><span class="caret">▴</span>
+    </button>
+    <div class="popup" id="spin-menu" role="menu" hidden>
+      <button class="menu-opt" role="menuitemradio" data-spin="1" aria-checked="true">
+        <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 1 1-1.5-3.6L13 6M13 2.5V6H9.5"/></svg>
+        <span>Clockwise</span>
+      </button>
+      <button class="menu-opt" role="menuitemradio" data-spin="-1" aria-checked="false">
+        <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8a5 5 0 1 0 1.5-3.6L3 6M3 2.5V6h3.5"/></svg>
+        <span>Counter</span>
+      </button>
+      <button class="menu-opt" role="menuitemradio" data-spin="0" aria-checked="false">
+        <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8" cy="8" r="5"/><path d="M4.5 11.5l7-7"/></svg>
+        <span>No spin</span>
+      </button>
+    </div>
+  </div>
+
   <button id="sound" aria-pressed="false" title="Toggle Shepard-tone soundscape (M)">Sound</button>
   <label title="Speed of everything">Speed <input id="speed" type="range" min="0" max="2" step="0.05" value="1"></label>
   <span class="hint">Drag · Q/E roll</span>

@@ -271,10 +271,9 @@ function updateShepard(dt, velocityNorm) {
 }
 
 // ---------- Viewing modes ----------
-const FLIGHT_MODES = ["down", "tide", "up", "hover"];
-const FLIGHT_LABELS = { down: "Fall", tide: "Tide", up: "Rise", hover: "Hover" };
+const FLIGHT_LABELS = { down: "Fall", up: "Rise", tide: "Tide", hover: "Hover" };
 const SPIN_MODES = [1, -1, 0];
-const SPIN_LABELS = { 1: "Spin ↻", "-1": "Spin ↺", 0: "No spin" };
+const SPIN_LABELS = { 1: "Clockwise", "-1": "Counter", 0: "No spin" };
 
 const state = {
   mode: "film",
@@ -301,17 +300,55 @@ const DRAG_SENS = 0.004;
 const buttons = {
   film: document.getElementById("film"),
   free: document.getElementById("free"),
-  flight: document.getElementById("flight"),
-  spin: document.getElementById("spin"),
+  flight: document.getElementById("flight-btn"),
+  flightIco: document.getElementById("flight-ico"),
+  flightLabel: document.getElementById("flight-label"),
+  spin: document.getElementById("spin-btn"),
+  spinIco: document.getElementById("spin-ico"),
+  spinLabel: document.getElementById("spin-label"),
   sound: document.getElementById("sound"),
 };
+const menus = {
+  flight: { btn: buttons.flight, el: document.getElementById("flight-menu") },
+  spin: { btn: buttons.spin, el: document.getElementById("spin-menu") },
+};
+let openMenu = null;
+function closeMenus() {
+  for (const m of Object.values(menus)) {
+    m.el.hidden = true;
+    m.btn.setAttribute("aria-expanded", "false");
+  }
+  openMenu = null;
+}
+function toggleMenu(key) {
+  const wasOpen = openMenu === key;
+  closeMenus();
+  if (!wasOpen) {
+    menus[key].el.hidden = false;
+    menus[key].btn.setAttribute("aria-expanded", "true");
+    openMenu = key;
+  }
+}
+
 function syncButtons() {
   buttons.film.setAttribute("aria-pressed", state.mode === "film");
   buttons.free.setAttribute("aria-pressed", state.mode === "free");
+
   buttons.flight.setAttribute("aria-pressed", state.flight !== "hover");
-  buttons.flight.textContent = FLIGHT_LABELS[state.flight];
+  buttons.flightLabel.textContent = FLIGHT_LABELS[state.flight];
+  for (const opt of menus.flight.el.querySelectorAll(".menu-opt")) {
+    const active = opt.dataset.flight === state.flight;
+    opt.setAttribute("aria-checked", active);
+    if (active) buttons.flightIco.innerHTML = opt.querySelector("svg").outerHTML;
+  }
+
   buttons.spin.setAttribute("aria-pressed", state.spinDir !== 0);
-  buttons.spin.textContent = SPIN_LABELS[state.spinDir];
+  buttons.spinLabel.textContent = SPIN_LABELS[state.spinDir];
+  for (const opt of menus.spin.el.querySelectorAll(".menu-opt")) {
+    const active = Number(opt.dataset.spin) === state.spinDir;
+    opt.setAttribute("aria-checked", active);
+    if (active) buttons.spinIco.innerHTML = opt.querySelector("svg").outerHTML;
+  }
 }
 function setFlight(next) {
   if (next !== "hover") state.lastFlight = next;
@@ -335,28 +372,45 @@ function setMode(mode) {
     // Keep the exact current view and stop spin (user can re-enable Spin freely).
     state.spinDir = 0;
   }
+  closeMenus();
   syncButtons();
 }
 buttons.film.onclick = () => setMode("film");
 buttons.free.onclick = () => setMode("free");
-buttons.flight.onclick = () => {
-  const next = FLIGHT_MODES[(FLIGHT_MODES.indexOf(state.flight) + 1) % FLIGHT_MODES.length];
-  setFlight(next);
+buttons.flight.onclick = (e) => {
+  e.stopPropagation();
+  toggleMenu("flight");
 };
-buttons.spin.onclick = () => {
-  const next = SPIN_MODES[(SPIN_MODES.indexOf(state.spinDir) + 1) % SPIN_MODES.length];
-  setSpin(next);
+buttons.spin.onclick = (e) => {
+  e.stopPropagation();
+  toggleMenu("spin");
 };
+menus.flight.el.addEventListener("click", (e) => {
+  const opt = e.target.closest(".menu-opt");
+  if (!opt) return;
+  setFlight(opt.dataset.flight);
+  closeMenus();
+});
+menus.spin.el.addEventListener("click", (e) => {
+  const opt = e.target.closest(".menu-opt");
+  if (!opt) return;
+  setSpin(Number(opt.dataset.spin));
+  closeMenus();
+});
+addEventListener("pointerdown", (e) => {
+  if (openMenu && !e.target.closest(".menu-wrap")) closeMenus();
+});
 buttons.sound.onclick = () => toggleSound();
 syncButtons();
 
 const speedInput = document.getElementById("speed");
 speedInput.oninput = () => (state.speed = Number(speedInput.value));
 addEventListener("keydown", (e) => {
-  if (e.key === " ") setFlight(state.flight === "hover" ? state.lastFlight : "hover");
+  if (e.key === "Escape" && openMenu) closeMenus();
+  else if (e.key === " ") setFlight(state.flight === "hover" ? state.lastFlight : "hover");
   else if (e.key === "f") setMode("film");
   else if (e.key === "l") setMode("free");
-  else if (e.key === "r") buttons.spin.click();
+  else if (e.key === "r") setSpin(SPIN_MODES[(SPIN_MODES.indexOf(state.spinDir) + 1) % SPIN_MODES.length]);
   else if (e.key === "m") toggleSound();
   else if (e.key === "q" || e.key === "e") {
     qDeltaZ.setFromAxisAngle(Z, e.key === "q" ? 0.08 : -0.08);
@@ -389,7 +443,9 @@ let idleTimer;
 const wake = () => {
   document.body.classList.remove("idle");
   clearTimeout(idleTimer);
-  idleTimer = setTimeout(() => document.body.classList.add("idle"), 3000);
+  idleTimer = setTimeout(() => {
+    if (!openMenu) document.body.classList.add("idle");
+  }, 3000);
 };
 ["pointermove", "pointerdown", "keydown"].forEach((ev) => addEventListener(ev, wake));
 wake();
