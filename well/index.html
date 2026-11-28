@@ -129,7 +129,7 @@
 <body data-mode="drift">
 <div id="status">Loading the well…</div>
 <div id="vignette"></div>
-<div id="explore-hint" class="only-explore">WASD move · Drag look · G aim &amp; jump to surface · 0 float · 1–6 gravities</div>
+<div id="explore-hint" class="only-explore">WASD move · Drag look · G aim &amp; jump (or catch a ball!) · H hijack balls · 0 float · 1–6 gravities</div>
 <div class="hud" id="hud">
   <button id="mode" aria-pressed="false" title="Switch between Drift and Explore (Tab)">Drift</button>
 
@@ -192,7 +192,8 @@
     </div>
   </div>
 
-  <button id="flip-btn" class="only-explore" aria-pressed="false" title="Aim with mouse and click any surface to jump & stick (G)">Aim Jump</button>
+  <button id="flip-btn" class="only-explore" aria-pressed="false" title="Aim with mouse and click any surface or ball (G)">Aim Jump</button>
+  <button id="hijack-btn" class="only-explore" aria-pressed="false" title="Pull all balls into your current gravity for 6s (H)">Hijack</button>
 
   <div class="menu-wrap">
     <button id="speed-btn" class="menu-btn" aria-haspopup="true" aria-expanded="false" title="Playback speed">
@@ -223,6 +224,6 @@
   addEventListener("error", (e) => showErr(e.message || "script error"));
   addEventListener("unhandledrejection", (e) => showErr(e.reason?.message || String(e.reason)));
 </script>
-<script type="module" src="main.js?v=11"></script>
+<script type="module" src="main.js?v=12"></script>
 </body>
 </html>

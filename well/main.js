@@ -29,7 +29,7 @@ const MODULES_EACH_WAY = 7;    // beyond that the fog has swallowed everything
 const statusEl = document.getElementById("status");
 const hud = document.getElementById("hud");
 
-const ASSET_V = "11";
+const ASSET_V = "12";
 const [meta, bin, lightmap] = await Promise.all([
   fetch(`assets/module.json?v=${ASSET_V}`).then((r) => r.json()),
   fetch(`assets/module.bin?v=${ASSET_V}`).then((r) => r.arrayBuffer()),
@@ -226,21 +226,175 @@ const ballGroups = [
 });
 const loopSeconds = meta.loopFrames / meta.fps;
 const m4 = new THREE.Matrix4();
+const BALL_R = meta.ballRadius;
 
-function placeBalls(t) {
+// Live ball positions (used for Hijack physics and Ride-a-Ball targeting)
+const totalBallCount = ballGroups.reduce((acc, g) => acc + g.list.length * levels, 0);
+const ballLivePos = Array.from({ length: totalBallCount }, () => new THREE.Vector3());
+const ballMeta = [];
+{
+  let idx = 0;
+  ballGroups.forEach((g, groupIdx) => {
+    const color = groupIdx === 0 ? "orange" : "teal";
+    for (let ballIdx = 0; ballIdx < g.list.length; ballIdx++) {
+      for (let k = -MODULES_EACH_WAY; k <= MODULES_EACH_WAY; k++) {
+        ballMeta.push({ idx: idx++, groupIdx, ballIdx, k, color });
+      }
+    }
+  });
+}
+
+// Hijack state: temporarily pulls all balls into the player's current gravity,
+// bounces them off walls/steps, then smoothly arcs them back onto their loops.
+const hijack = {
+  phase: "idle", // "idle" | "active" | "return"
+  t: 0,
+  gravDir: null,
+  pos: Array.from({ length: totalBallCount }, () => new THREE.Vector3()),
+  vel: Array.from({ length: totalBallCount }, () => new THREE.Vector3()),
+  retFrom: Array.from({ length: totalBallCount }, () => new THREE.Vector3()),
+};
+const _scriptTmp = new THREE.Vector3();
+
+function scriptedBallPos(groupIdx, ballIdx, k, t, out) {
   const loop = Math.floor(t / loopSeconds);
   const frame = (t / loopSeconds - loop) * meta.loopFrames;
   const i = Math.floor(frame);
   const u = frame - i;
-  for (const group of ballGroups) {
+  const b = ballGroups[groupIdx].list[ballIdx];
+  const a = b.path[i], c = b.path[i + 1];
+  const raw = [a[0] + (c[0] - a[0]) * u, a[1] + (c[1] - a[1]) * u, a[2] + (c[2] - a[2]) * u];
+  const p = b.way === "up" ? ccw(raw, loop) : cw(raw, loop);
+  return out.set(p[0], p[2] - k * H, -p[1]);
+}
+
+function bounceBallOffShaft(pos, vel, doStairs) {
+  const limit = SHAFT_WALL - BALL_R;
+  const e = 0.62;
+  if (pos.x < -limit) { pos.x = -limit; if (vel.x < 0) vel.x = -vel.x * e; }
+  else if (pos.x > limit) { pos.x = limit; if (vel.x > 0) vel.x = -vel.x * e; }
+  if (pos.z < -limit) { pos.z = -limit; if (vel.z < 0) vel.z = -vel.z * e; }
+  else if (pos.z > limit) { pos.z = limit; if (vel.z > 0) vel.z = -vel.z * e; }
+  if (!doStairs) return;
+
+  const baseK = -Math.round(pos.y / H);
+  for (let dk = -1; dk <= 1; dk++) {
+    const dy = -(baseK + dk) * H;
+    for (let i = 0; i < moduleBoxes.length; i++) {
+      const b = moduleBoxes[i];
+      const minY = b.minY + dy, maxY = b.maxY + dy;
+      if (pos.y + BALL_R <= minY || pos.y - BALL_R >= maxY) continue;
+      if (pos.x + BALL_R <= b.minX || pos.x - BALL_R >= b.maxX) continue;
+      if (pos.z + BALL_R <= b.minZ || pos.z - BALL_R >= b.maxZ) continue;
+      const cx = Math.max(b.minX, Math.min(pos.x, b.maxX));
+      const cy = Math.max(minY, Math.min(pos.y, maxY));
+      const cz = Math.max(b.minZ, Math.min(pos.z, b.maxZ));
+      const dx = pos.x - cx, ddy = pos.y - cy, dz = pos.z - cz;
+      const d2 = dx * dx + ddy * ddy + dz * dz;
+      if (d2 >= BALL_R * BALL_R || d2 < 1e-8) continue;
+      const dist = Math.sqrt(d2);
+      const nx = dx / dist, ny = ddy / dist, nz = dz / dist;
+      const pen = BALL_R - dist;
+      pos.x += nx * pen;
+      pos.y += ny * pen;
+      pos.z += nz * pen;
+      const vn = vel.x * nx + vel.y * ny + vel.z * nz;
+      if (vn < 0) {
+        vel.x -= (1 + e) * vn * nx;
+        vel.y -= (1 + e) * vn * ny;
+        vel.z -= (1 + e) * vn * nz;
+      }
+    }
+  }
+}
+
+function triggerHijack() {
+  if (hijack.phase === "active") {
+    for (let i = 0; i < totalBallCount; i++) hijack.retFrom[i].copy(hijack.pos[i]);
+    hijack.phase = "return";
+    hijack.t = 0;
+    syncButtons();
+    drawVRMenu();
+    return;
+  }
+  hijack.gravDir = GRAVITIES[state.gravity] ? GRAVITIES[state.gravity].clone() : null;
+  hijack.phase = "active";
+  hijack.t = 0;
+  for (let i = 0; i < totalBallCount; i++) {
+    const bm = ballMeta[i];
+    scriptedBallPos(bm.groupIdx, bm.ballIdx, bm.k, state.t, hijack.pos[i]);
+    scriptedBallPos(bm.groupIdx, bm.ballIdx, bm.k, state.t + 0.02, _scriptTmp);
+    hijack.vel[i].subVectors(_scriptTmp, hijack.pos[i]).multiplyScalar(50);
+  }
+  syncButtons();
+  drawVRMenu();
+}
+
+function placeBalls(t, rawDt = 0.016) {
+  const dt = Math.min(rawDt, 0.05);
+  if (hijack.phase === "active") {
+    hijack.t += dt;
+    const viewerY = rig.position.y;
+    for (let i = 0; i < totalBallCount; i++) {
+      const p = hijack.pos[i], v = hijack.vel[i];
+      if (hijack.t < 0.35) {
+        // Weightless mid-air hang before the new gravity grabs them
+        v.multiplyScalar(Math.exp(-5 * dt));
+      } else if (hijack.gravDir) {
+        v.addScaledVector(hijack.gravDir, 14.5 * dt);
+        v.multiplyScalar(Math.exp(-0.25 * dt));
+      } else {
+        // Zero-G hijack: drift lazily inward toward the open center of the shaft
+        v.x += -p.x * 0.45 * dt;
+        v.z += -p.z * 0.45 * dt;
+        v.multiplyScalar(Math.exp(-1.6 * dt));
+      }
+      p.addScaledVector(v, dt);
+      bounceBallOffShaft(p, v, Math.abs(p.y - viewerY) < 22);
+    }
+    if (hijack.t >= 6.0) {
+      for (let i = 0; i < totalBallCount; i++) hijack.retFrom[i].copy(hijack.pos[i]);
+      hijack.phase = "return";
+      hijack.t = 0;
+      syncButtons();
+      drawVRMenu();
+    }
+  } else if (hijack.phase === "return") {
+    hijack.t += dt;
+    if (hijack.t >= 1.1) {
+      hijack.phase = "idle";
+      syncButtons();
+      drawVRMenu();
+    }
+  }
+
+  const retS = hijack.phase === "return" ? Math.min(1, hijack.t / 1.1) : 0;
+  const retEase = retS * retS * (3 - 2 * retS);
+
+  let flatIdx = 0;
+  for (let gIdx = 0; gIdx < ballGroups.length; gIdx++) {
+    const group = ballGroups[gIdx];
     let n = 0;
-    for (const b of group.list) {
-      const a = b.path[i], c = b.path[i + 1];
-      const raw = [a[0] + (c[0] - a[0]) * u, a[1] + (c[1] - a[1]) * u, a[2] + (c[2] - a[2]) * u];
-      const p = b.way === "up" ? ccw(raw, loop) : cw(raw, loop);
+    for (let bIdx = 0; bIdx < group.list.length; bIdx++) {
       for (let k = -MODULES_EACH_WAY; k <= MODULES_EACH_WAY; k++) {
-        m4.makeTranslation(p[0], p[2] - k * H, -p[1]);
+        const out = ballLivePos[flatIdx];
+        if (hijack.phase === "idle") {
+          scriptedBallPos(gIdx, bIdx, k, t, out);
+        } else if (hijack.phase === "active") {
+          out.copy(hijack.pos[flatIdx]);
+        } else {
+          scriptedBallPos(gIdx, bIdx, k, t, _scriptTmp);
+          out.lerpVectors(hijack.retFrom[flatIdx], _scriptTmp, retEase);
+        }
+
+        // Hide the single ball we are currently riding so we don't clip inside its shell.
+        if (player.riding === flatIdx) {
+          m4.makeScale(0, 0, 0);
+        } else {
+          m4.makeTranslation(out.x, out.y, out.z);
+        }
         group.mesh.setMatrixAt(n++, m4);
+        flatIdx++;
       }
     }
     group.mesh.instanceMatrix.needsUpdate = true;
@@ -410,6 +564,8 @@ const player = {
   glideActive: false,
   glideFrom: new THREE.Vector3(),
   glideTo: new THREE.Vector3(),
+  // Riding a moving ball (flat index into ballLivePos, or null)
+  riding: null,
   vrQuat: new THREE.Quaternion(),
   vrSnapReady: true,
   vrBtn: { leftTrigger: false, leftMode: false, rightB: false },
@@ -507,13 +663,22 @@ function buildVRMenuLayout() {
       { id: "grav:6", label: "6", dot: "#9ecdf0", active: state.gravity === 6 },
     ]);
   }
-  // Row 3: Sound & Speed
-  row(192, 54, [
-    { id: "sound", label: soundOn ? "Sound: On" : "Sound: Off", active: soundOn },
-    { id: "speed:0.5", label: "0.5×", active: Math.abs(state.speed - 0.5) < 0.05 },
-    { id: "speed:1", label: "1×", active: Math.abs(state.speed - 1) < 0.05 },
-    { id: "speed:1.5", label: "1.5×", active: Math.abs(state.speed - 1.5) < 0.05 },
-  ]);
+  // Row 3: Hijack (Explore) / Sound & Speed
+  if (state.mode === "explore") {
+    row(192, 54, [
+      { id: "hijack", label: hijack.phase === "active" ? "Release" : "Hijack", active: hijack.phase === "active" },
+      { id: "sound", label: soundOn ? "Sound On" : "Sound Off", active: soundOn },
+      { id: "speed:0.5", label: "0.5×", active: Math.abs(state.speed - 0.5) < 0.05 },
+      { id: "speed:1", label: "1×", active: Math.abs(state.speed - 1) < 0.05 },
+    ]);
+  } else {
+    row(192, 54, [
+      { id: "sound", label: soundOn ? "Sound: On" : "Sound: Off", active: soundOn },
+      { id: "speed:0.5", label: "0.5×", active: Math.abs(state.speed - 0.5) < 0.05 },
+      { id: "speed:1", label: "1×", active: Math.abs(state.speed - 1) < 0.05 },
+      { id: "speed:1.5", label: "1.5×", active: Math.abs(state.speed - 1.5) < 0.05 },
+    ]);
+  }
   vrMenuButtons = btns;
 }
 
@@ -604,6 +769,8 @@ function handleVRMenuClick(id) {
     setFlight(id.slice(7));
   } else if (id.startsWith("grav:")) {
     setGravity(Number(id.slice(5)));
+  } else if (id === "hijack") {
+    triggerHijack();
   } else if (id === "sound") {
     toggleSound();
   } else if (id.startsWith("speed:")) {
@@ -787,19 +954,54 @@ function updateAimReticle(inVR) {
     return;
   }
 
-  const hit = raycastShaft(_rayOrigin.x, _rayOrigin.y, _rayOrigin.z, _rayDir.x, _rayDir.y, _rayDir.z);
+  let hit = raycastShaft(_rayOrigin.x, _rayOrigin.y, _rayOrigin.z, _rayDir.x, _rayDir.y, _rayDir.z);
+
+  // Also test moving balls (generous capture radius so catching a ball is fun and reliable)
+  const hitBallR = BALL_R * 2.3;
+  const hitBallR2 = hitBallR * hitBallR;
+  let bestBallT = hit ? hit.dist : 36;
+  let ballHit = null;
+  for (let i = 0; i < totalBallCount; i++) {
+    if (i === player.riding) continue;
+    const bp = ballLivePos[i];
+    const ex = bp.x - _rayOrigin.x, ey = bp.y - _rayOrigin.y, ez = bp.z - _rayOrigin.z;
+    const proj = ex * _rayDir.x + ey * _rayDir.y + ez * _rayDir.z;
+    if (proj < 0.25 || proj > bestBallT) continue;
+    const d2 = ex * ex + ey * ey + ez * ez - proj * proj;
+    if (d2 <= hitBallR2) {
+      bestBallT = proj;
+      ballHit = {
+        kind: "ball",
+        ballIdx: i,
+        dist: proj,
+        px: bp.x, py: bp.y, pz: bp.z,
+        color: ballMeta[i].color,
+      };
+    }
+  }
+  if (ballHit) hit = ballHit;
   lastAimHit = hit;
 
   if (hit) {
-    const col = gravityReticleColor(hit.gravIdx);
-    reticleMat.color.setHex(col);
-    vrRayMat.color.setHex(col);
-    _hitNorm.set(hit.nx, hit.ny, hit.nz);
-    reticle.position.set(hit.px + hit.nx * 0.025, hit.py + hit.ny * 0.025, hit.pz + hit.nz * 0.025);
-    reticle.quaternion.setFromUnitVectors(Z, _hitNorm);
-    const scale = THREE.MathUtils.clamp(hit.dist * 0.09, 0.45, 2.2);
-    reticle.scale.setScalar(scale);
-    reticle.visible = true;
+    if (hit.kind === "ball") {
+      const col = hit.color === "orange" ? 0xff6a10 : 0x14e8f5;
+      reticleMat.color.setHex(col);
+      vrRayMat.color.setHex(col);
+      reticle.position.set(hit.px, hit.py, hit.pz);
+      reticle.quaternion.copy(camera.getWorldQuaternion(_rayQ));
+      reticle.scale.setScalar(1.35 + 0.15 * Math.sin(performance.now() * 0.012));
+      reticle.visible = true;
+    } else {
+      const col = gravityReticleColor(hit.gravIdx);
+      reticleMat.color.setHex(col);
+      vrRayMat.color.setHex(col);
+      _hitNorm.set(hit.nx, hit.ny, hit.nz);
+      reticle.position.set(hit.px + hit.nx * 0.025, hit.py + hit.ny * 0.025, hit.pz + hit.nz * 0.025);
+      reticle.quaternion.setFromUnitVectors(Z, _hitNorm);
+      const scale = THREE.MathUtils.clamp(hit.dist * 0.09, 0.45, 2.2);
+      reticle.scale.setScalar(scale);
+      reticle.visible = true;
+    }
   } else {
     reticle.visible = false;
   }
@@ -833,6 +1035,7 @@ const buttons = {
   grav: document.getElementById("grav-btn"),
   gravLabel: document.getElementById("grav-label"),
   flip: document.getElementById("flip-btn"),
+  hijack: document.getElementById("hijack-btn"),
   speed: document.getElementById("speed-btn"),
   speedLabel: document.getElementById("speed-label"),
   speedVal: document.getElementById("speed-val"),
@@ -887,10 +1090,17 @@ function syncButtons() {
   }
 
   buttons.grav.setAttribute("aria-pressed", state.gravity !== 0);
-  buttons.gravLabel.textContent = state.gravity === 0 ? "0 · Float" : `Gravity ${state.gravity}`;
+  buttons.gravLabel.textContent =
+    player.riding !== null
+      ? "Riding ball"
+      : state.gravity === 0
+        ? "0 · Float"
+        : `Gravity ${state.gravity}`;
   for (const opt of menus.grav.el.querySelectorAll(".menu-opt")) {
-    opt.setAttribute("aria-checked", Number(opt.dataset.grav) === state.gravity);
+    opt.setAttribute("aria-checked", player.riding === null && Number(opt.dataset.grav) === state.gravity);
   }
+  buttons.hijack.setAttribute("aria-pressed", hijack.phase === "active");
+  buttons.hijack.textContent = hijack.phase === "active" ? "Release" : "Hijack";
 
   const s = state.speed;
   buttons.speedLabel.textContent = `${Number.isInteger(s) ? s : s.toFixed(1)}×`;
@@ -923,6 +1133,7 @@ const _alignQ = new THREE.Quaternion();
 const _rightAxis = new THREE.Vector3();
 
 function setGravity(idx, glideTarget = null) {
+  player.riding = null;
   const sameGrav = idx === state.gravity;
   if (sameGrav && !glideTarget) return;
   if (idx !== 0) state.lastGravity = idx;
@@ -967,7 +1178,18 @@ const _fwd = new THREE.Vector3();
 const _glideTarget = new THREE.Vector3();
 function aimFlipGravity() {
   if (state.mode !== "explore") setMode("explore");
-  // Glide directly to the exact surface the 3D reticle is sitting on (both VR and Desktop!).
+  // If aiming at a moving ball, hop into that ball's POV!
+  if (lastAimHit && lastAimHit.kind === "ball") {
+    player.riding = lastAimHit.ballIdx;
+    player.glideActive = false;
+    player.flipT = 1;
+    player.vel.set(0, 0, 0);
+    if (!renderer.xr.isPresenting) setDesktopAiming(false);
+    syncButtons();
+    drawVRMenu();
+    return;
+  }
+  // Otherwise glide directly to the exact surface the 3D reticle is sitting on.
   if (lastAimHit) {
     _glideTarget.set(
       lastAimHit.px + lastAimHit.nx * (PLAYER_R + 0.04),
@@ -1018,6 +1240,7 @@ function setMode(mode) {
     vignetteEl.classList.remove("on");
   }
   state.mode = mode;
+  player.riding = null;
   setDesktopAiming(false);
   closeMenus();
   syncButtons();
@@ -1026,6 +1249,7 @@ function setMode(mode) {
 buttons.mode.onclick = () => setMode(state.mode === "drift" ? "explore" : "drift");
 buttons.reset.onclick = () => resetDriftShot();
 buttons.flip.onclick = () => setDesktopAiming(!desktopAiming);
+buttons.hijack.onclick = () => triggerHijack();
 buttons.flight.onclick = (e) => {
   e.stopPropagation();
   toggleMenu("flight");
@@ -1093,6 +1317,7 @@ addEventListener("keydown", (e) => {
   } else {
     // Explore mode shortcuts
     if (k === "g") setDesktopAiming(!desktopAiming);
+    else if (k === "h") triggerHijack();
     else if (e.key >= "0" && e.key <= "6") setGravity(Number(e.key));
     else if (e.key === " " && state.gravity !== 0 && player.grounded) {
       player.vel.addScaledVector(player.up, JUMP_SPEED);
@@ -1515,6 +1740,31 @@ function stepExplore(rawDt, inVR, vrInput) {
   let inRight = (keys.has("d") || keys.has("arrowright") ? 1 : 0) - (keys.has("a") || keys.has("arrowleft") ? 1 : 0) + vrInput.inRight;
   let inUp = (keys.has(" ") ? 1 : 0) - (keys.has("shift") ? 1 : 0);
 
+  // Riding a moving ball: track its live position; any movement input hops right off.
+  if (player.riding !== null) {
+    if (Math.abs(inFwd) > 0.2 || Math.abs(inRight) > 0.2 || Math.abs(inUp) > 0.2 || vrInput.jump) {
+      player.riding = null;
+      syncButtons();
+      drawVRMenu();
+    } else {
+      const bp = ballLivePos[player.riding];
+      const prevY = player.pos.y;
+      player.pos.copy(bp);
+      player.pos.y = (((player.pos.y % H) + H) % H) - H;
+      player.vel.set(0, 0, 0);
+      if (inVR) {
+        rig.position.copy(player.pos);
+        rig.quaternion.copy(player.vrQuat);
+      } else {
+        rig.position.copy(player.pos);
+        rig.quaternion.identity();
+        camera.quaternion.copy(qLook);
+      }
+      const dy = prevY - player.pos.y;
+      return Math.abs(dy) < H * 0.5 ? dy / Math.max(dt, 0.016) / 4.0 : 0;
+    }
+  }
+
   if (!inVR && state.gravity === 0 && player.flipT >= 1) {
     const roll = (keys.has("q") ? 1 : 0) - (keys.has("e") ? 1 : 0);
     if (roll !== 0) {
@@ -1614,7 +1864,7 @@ renderer.setAnimationLoop(() => {
   state.t += dt;
   const inVR = renderer.xr.isPresenting;
 
-  placeBalls(state.t);
+  placeBalls(state.t, rawDt);
 
   const vrInput = inVR ? pollVRButtons() : { inFwd: 0, inRight: 0, jump: false };
 
