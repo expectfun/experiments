@@ -43,6 +43,7 @@
   .icon-btn { padding: 5px 8px; }
   .menu-btn .caret { font-size: 9px; opacity: 0.6; }
   .ico { width: 14px; height: 14px; flex: none; display: inline-block; }
+  [hidden] { display: none !important; }
   .popup {
     position: absolute;
     left: 50%;
@@ -126,7 +127,7 @@
   }
 </style>
 </head>
-<body data-mode="drift">
+<body data-mode="drift" class="idle">
 <div id="status">Loading the well…</div>
 <div id="vignette"></div>
 <div id="explore-hint" class="only-explore">WASD move · Drag look · G aim &amp; jump (or catch a ball!) · H hijack balls · 0 float · 1–6 gravities</div>
@@ -134,17 +135,17 @@
   <button id="mode" aria-pressed="false" title="Switch between Drift and Explore (Tab)">Drift</button>
 
   <div class="menu-wrap only-drift">
-    <button id="flight-btn" class="menu-btn" aria-haspopup="menu" aria-expanded="false" aria-pressed="true" title="Choose flight direction (Space pauses)">
-      <span class="ico" id="flight-ico"></span><span id="flight-label">Fall</span><span class="caret">▴</span>
+    <button id="flight-btn" class="menu-btn" aria-haspopup="menu" aria-expanded="false" aria-pressed="true" title="Choose drift direction (Space pauses)">
+      <span class="ico" id="flight-ico"></span><span id="flight-label">Side 1</span><span class="caret">▴</span>
     </button>
     <div class="popup" id="flight-menu" role="menu" hidden>
       <button class="menu-opt" role="menuitemradio" data-flight="down" aria-checked="true">
         <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v11M4 9.5l4 4 4-4"/></svg>
-        <span>Fall</span><span class="dot orange" title="Toward orange side"></span>
+        <span>Side 1</span><span class="dot orange" title="Toward Side 1 (orange)"></span>
       </button>
       <button class="menu-opt" role="menuitemradio" data-flight="up" aria-checked="false">
         <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13.5v-11M4 6.5l4-4 4 4"/></svg>
-        <span>Rise</span><span class="dot teal" title="Toward teal side"></span>
+        <span>Side 2</span><span class="dot teal" title="Toward Side 2 (teal)"></span>
       </button>
       <button class="menu-opt" role="menuitemradio" data-flight="tide" aria-checked="false">
         <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3v10M2.5 5.5 5 3l2.5 2.5M11 13V3M8.5 10.5 11 13l2.5-2.5"/></svg>
@@ -152,14 +153,14 @@
       </button>
       <button class="menu-opt" role="menuitemradio" data-flight="hover" aria-checked="false">
         <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5.5 3.5v9M10.5 3.5v9"/></svg>
-        <span>Hover</span><span class="sub">still</span>
+        <span>Still</span><span class="sub">paused</span>
       </button>
     </div>
   </div>
 
   <div class="menu-wrap only-drift">
-    <button id="spin-btn" class="menu-btn" aria-haspopup="menu" aria-expanded="false" aria-pressed="true" title="Choose shaft spin (R cycles)">
-      <span class="ico" id="spin-ico"></span><span id="spin-label" class="hide-sm">Clockwise</span><span class="caret">▴</span>
+    <button id="spin-btn" class="menu-btn" aria-haspopup="menu" aria-expanded="false" aria-pressed="true" aria-label="Choose shaft spin" title="Choose shaft spin (R cycles)">
+      <span class="ico" id="spin-ico"></span><span class="caret">▴</span>
     </button>
     <div class="popup" id="spin-menu" role="menu" hidden>
       <button class="menu-opt" role="menuitemradio" data-spin="1" aria-checked="true">
@@ -224,6 +225,6 @@
   addEventListener("error", (e) => showErr(e.message || "script error"));
   addEventListener("unhandledrejection", (e) => showErr(e.reason?.message || String(e.reason)));
 </script>
-<script type="module" src="main.js?v=13"></script>
+<script type="module" src="main.js?v=14"></script>
 </body>
 </html>

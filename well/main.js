@@ -29,7 +29,7 @@ const MODULES_EACH_WAY = 7;    // beyond that the fog has swallowed everything
 const statusEl = document.getElementById("status");
 const hud = document.getElementById("hud");
 
-const ASSET_V = "13";
+const ASSET_V = "14";
 const [meta, bin, lightmap] = await Promise.all([
   fetch(`assets/module.json?v=${ASSET_V}`).then((r) => r.json()),
   fetch(`assets/module.bin?v=${ASSET_V}`).then((r) => r.arrayBuffer()),
@@ -526,9 +526,8 @@ const moduleBoxes = (() => {
 })();
 
 // ---------- Viewing & Explore modes ----------
-const FLIGHT_LABELS = { down: "Fall", up: "Rise", tide: "Tide", hover: "Hover" };
+const FLIGHT_LABELS = { down: "Side 1", up: "Side 2", tide: "Tide", hover: "Still" };
 const SPIN_MODES = [1, -1, 0];
-const SPIN_LABELS = { 1: "Clockwise", "-1": "Counter", 0: "No spin" };
 const GRAVITIES = [
   null,                         // 0: Float (Zero-G)
   new THREE.Vector3(0, -1, 0),  // 1: orange side (-Y)
@@ -672,10 +671,10 @@ function buildVRMenuLayout() {
   // Row 2: Context controls (Flight in Drift, Gravity 0-6 in Explore)
   if (state.mode === "drift") {
     row(120, 56, [
-      { id: "flight:hover", label: "Hover", active: state.flight === "hover" },
-      { id: "flight:down", label: "Fall", dot: "#ff6a10", active: state.flight === "down" },
+      { id: "flight:down", label: "Side 1", dot: "#ff6a10", active: state.flight === "down" },
+      { id: "flight:up", label: "Side 2", dot: "#14e8f5", active: state.flight === "up" },
       { id: "flight:tide", label: "Tide", active: state.flight === "tide" },
-      { id: "flight:up", label: "Rise", dot: "#14e8f5", active: state.flight === "up" },
+      { id: "flight:hover", label: "Still", active: state.flight === "hover" },
     ]);
   } else {
     row(120, 56, [
@@ -1056,7 +1055,6 @@ const buttons = {
   flightLabel: document.getElementById("flight-label"),
   spin: document.getElementById("spin-btn"),
   spinIco: document.getElementById("spin-ico"),
-  spinLabel: document.getElementById("spin-label"),
   grav: document.getElementById("grav-btn"),
   gravLabel: document.getElementById("grav-label"),
   flip: document.getElementById("flip-btn"),
@@ -1107,7 +1105,6 @@ function syncButtons() {
   }
 
   buttons.spin.setAttribute("aria-pressed", state.spinDir !== 0);
-  buttons.spinLabel.textContent = SPIN_LABELS[state.spinDir];
   for (const opt of menus.spin.el.querySelectorAll(".menu-opt")) {
     const active = Number(opt.dataset.spin) === state.spinDir;
     opt.setAttribute("aria-checked", active);
@@ -1392,17 +1389,30 @@ renderer.domElement.addEventListener("pointermove", (e) => {
 });
 renderer.domElement.addEventListener("pointerup", () => (drag = null));
 
-// The controls fade away after a few still seconds, screensaver-style.
+// The controls start hidden and appear on pointer movement, staying visible while
+// hovering the HUD or while a pop-up menu is open, then fading after 2.5s of stillness.
 let idleTimer;
-const wake = () => {
-  document.body.classList.remove("idle");
+let hudHovered = false;
+const scheduleHide = () => {
   clearTimeout(idleTimer);
   idleTimer = setTimeout(() => {
-    if (!openMenu) document.body.classList.add("idle");
-  }, 3000);
+    if (!openMenu && !hudHovered) document.body.classList.add("idle");
+  }, 2500);
 };
-["pointermove", "pointerdown", "keydown"].forEach((ev) => addEventListener(ev, wake));
-wake();
+const wake = () => {
+  document.body.classList.remove("idle");
+  scheduleHide();
+};
+hud.addEventListener("pointerenter", () => {
+  hudHovered = true;
+  document.body.classList.remove("idle");
+  clearTimeout(idleTimer);
+});
+hud.addEventListener("pointerleave", () => {
+  hudHovered = false;
+  scheduleHide();
+});
+["pointermove", "pointerdown"].forEach((ev) => addEventListener(ev, wake));
 
 // VR: only show the VR button when the browser actually supports immersive-vr.
 if (navigator.xr?.isSessionSupported) {
@@ -1416,14 +1426,14 @@ if (navigator.xr?.isSessionSupported) {
     })
     .catch(() => {});
 }
-const VR_FLIGHT_CYCLE = ["hover", "down", "tide", "up"];
+const VR_FLIGHT_CYCLE = ["down", "up", "tide", "hover"];
 
 renderer.xr.addEventListener("sessionstart", () => {
-  // Start calmly hovering in Drift mode so entering VR never drops the user unexpectedly.
+  // Start gently drifting along Side 1 (no forced spin) so the well feels alive right away.
   player.vrStartAt = performance.now();
   vrMenuOpen = true;
   setMode("drift");
-  setFlight("hover");
+  setFlight("down");
   setSpin(0);
   drawVRMenu();
   if (vrHands.left) {
