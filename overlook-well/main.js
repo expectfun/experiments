@@ -17,7 +17,8 @@ const WHITE = [0.85, 0.86, 0.86];
 const TEAL = [0.02, 0.3, 0.32];
 const FOG = [0.0, 0.025, 0.03];
 const STRIP = [0.85 * 6, 0.97 * 6, 1.0 * 6];
-const BALL = [1.0 * 1.8, 0.25 * 1.8, 0.01 * 1.8];
+const BALL_ORANGE = [1.0 * 1.8, 0.25 * 1.8, 0.01 * 1.8];
+const BALL_TEAL = [0.04 * 1.8, 0.92 * 1.8, 1.0 * 1.8];
 const FADE_NEAR = 4;
 const FADE_FAR = 70;
 const EXPOSURE = 0.65;         // three.js's AgX is gentler than Blender's "Medium High Contrast"
@@ -162,52 +163,136 @@ for (let k = -MODULES_EACH_WAY; k <= MODULES_EACH_WAY; k++) {
 // ---------- Balls ----------
 // Each path is one loop (one flight) relative to the ball's module. Its true end is
 // where the next loop starts, a quarter turn on and one module up ("up" balls) or
-// down ("down" balls); after each loop the whole set turns a quarter anticlockwise.
+// down ("down" balls). Orange balls run on the top faces of the stairs; teal balls
+// run on the stepped undersides, mirroring them when you flip 180 degrees.
 const ccw = ([x, y, z], n) => {
   for (let i = 0; i < ((n % 4) + 4) % 4; i++) [x, y] = [-y, x];
   return [x, y, z];
 };
-const cw = (p) => ccw(p, 3);
-const balls = meta.balls.map((b) => {
-  const [x0, y0, z0] = b.path[0];
-  const end = b.way === "up" ? [...ccw([x0, y0, z0], 1).slice(0, 2), z0 + H] : [...cw([x0, y0, z0]).slice(0, 2), z0 - H];
-  return { path: [...b.path, end] };
-});
+const cw = (p, n = 1) => ccw(p, -n);
+const ballGeo = new THREE.SphereGeometry(meta.ballRadius, 32, 16);
 const levels = 2 * MODULES_EACH_WAY + 1;
-const ballMesh = new THREE.InstancedMesh(
-  new THREE.SphereGeometry(meta.ballRadius, 32, 16),
-  glowMaterial(BALL),
-  balls.length * levels,
-);
-scene.add(ballMesh);
+const ballGroups = [
+  { color: "orange", rgb: BALL_ORANGE },
+  { color: "teal", rgb: BALL_TEAL },
+].map(({ color, rgb }) => {
+  const list = meta.balls
+    .filter((b) => (b.color || "orange") === color)
+    .map((b) => {
+      const [x0, y0, z0] = b.path[0];
+      const end =
+        b.way === "up"
+          ? [...ccw([x0, y0, z0], 1).slice(0, 2), z0 + H]
+          : [...cw([x0, y0, z0], 1).slice(0, 2), z0 - H];
+      return { way: b.way, path: [...b.path, end] };
+    });
+  const mesh = new THREE.InstancedMesh(ballGeo, glowMaterial(rgb), Math.max(1, list.length * levels));
+  mesh.count = list.length * levels;
+  scene.add(mesh);
+  return { list, mesh };
+});
 const loopSeconds = meta.loopFrames / meta.fps;
 const m4 = new THREE.Matrix4();
 
 function placeBalls(t) {
   const loop = Math.floor(t / loopSeconds);
-  const frame = ((t / loopSeconds) - loop) * meta.loopFrames;
+  const frame = (t / loopSeconds - loop) * meta.loopFrames;
   const i = Math.floor(frame);
   const u = frame - i;
-  let n = 0;
-  for (const b of balls) {
-    const a = b.path[i], c = b.path[i + 1];
-    const p = ccw([a[0] + (c[0] - a[0]) * u, a[1] + (c[1] - a[1]) * u, a[2] + (c[2] - a[2]) * u], loop);
-    for (let k = -MODULES_EACH_WAY; k <= MODULES_EACH_WAY; k++) {
-      m4.makeTranslation(p[0], p[2] - k * H, -p[1]);
-      ballMesh.setMatrixAt(n++, m4);
+  for (const group of ballGroups) {
+    let n = 0;
+    for (const b of group.list) {
+      const a = b.path[i], c = b.path[i + 1];
+      const raw = [a[0] + (c[0] - a[0]) * u, a[1] + (c[1] - a[1]) * u, a[2] + (c[2] - a[2]) * u];
+      const p = b.way === "up" ? ccw(raw, loop) : cw(raw, loop);
+      for (let k = -MODULES_EACH_WAY; k <= MODULES_EACH_WAY; k++) {
+        m4.makeTranslation(p[0], p[2] - k * H, -p[1]);
+        group.mesh.setMatrixAt(n++, m4);
+      }
     }
+    group.mesh.instanceMatrix.needsUpdate = true;
   }
-  ballMesh.instanceMatrix.needsUpdate = true;
+}
+
+// ---------- Shepard-tone soundscape (Web Audio, synthesized live) ----------
+// Eight sine partials spaced one octave apart under a raised-cosine bell window.
+// Shifting their shared phase down or up creates an endless falling or rising pitch
+// that tracks the viewer's velocity through the shaft.
+const SHEPARD_OCTAVES = 8;
+const SHEPARD_BASE_HZ = 55;
+let audio = null;
+let soundOn = false;
+let shepardPhase = 0;
+
+function toggleSound(force) {
+  soundOn = typeof force === "boolean" ? force : !soundOn;
+  buttons.sound.setAttribute("aria-pressed", soundOn);
+  buttons.sound.textContent = soundOn ? "Sound On" : "Sound";
+  if (soundOn && !audio) {
+    const ctx = new AudioContext();
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = 1200;
+    const master = ctx.createGain();
+    master.gain.value = 0;
+    filter.connect(master).connect(ctx.destination);
+    const voices = [];
+    for (let i = 0; i < SHEPARD_OCTAVES; i++) {
+      const osc = ctx.createOscillator();
+      osc.type = "sine";
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      osc.connect(gain).connect(filter);
+      osc.start();
+      voices.push({ osc, gain });
+    }
+    audio = { ctx, master, voices };
+  }
+  if (audio) {
+    if (soundOn && audio.ctx.state === "suspended") audio.ctx.resume();
+    const now = audio.ctx.currentTime;
+    audio.master.gain.cancelScheduledValues(now);
+    audio.master.gain.setTargetAtTime(soundOn ? 0.085 : 0, now, 0.18);
+  }
+}
+
+function updateShepard(dt, velocityNorm) {
+  if (!audio || !soundOn) return;
+  // Falling (velocityNorm > 0) drifts pitch endlessly down; rising drifts endlessly up.
+  shepardPhase = ((shepardPhase - velocityNorm * dt * 0.14) % SHEPARD_OCTAVES + SHEPARD_OCTAVES) % SHEPARD_OCTAVES;
+  const now = audio.ctx.currentTime;
+  for (let i = 0; i < SHEPARD_OCTAVES; i++) {
+    const pos = (shepardPhase + i) % SHEPARD_OCTAVES;
+    const freq = SHEPARD_BASE_HZ * Math.pow(2, pos);
+    const env = 0.5 * (1 - Math.cos((2 * Math.PI * pos) / SHEPARD_OCTAVES));
+    audio.voices[i].osc.frequency.setTargetAtTime(freq, now, 0.04);
+    audio.voices[i].gain.gain.setTargetAtTime(env / SHEPARD_OCTAVES, now, 0.04);
+  }
 }
 
 // ---------- Viewing modes ----------
-const state = { mode: "film", falling: true, speed: 1, t: 0, fall: 0 };
+const FLIGHT_MODES = ["down", "tide", "up", "hover"];
+const FLIGHT_LABELS = { down: "Fall", tide: "Tide", up: "Rise", hover: "Hover" };
+const SPIN_MODES = [1, -1, 0];
+const SPIN_LABELS = { 1: "Spin ↻", "-1": "Spin ↺", 0: "No spin" };
+
+const state = {
+  mode: "film",
+  flight: "down",
+  lastFlight: "down",
+  spinDir: 1,
+  spinAngle: 0,
+  speed: 1,
+  t: 0,
+  tideT: 0,
+  fall: 0,
+};
 const Y = new THREE.Vector3(0, 1, 0);
 const X = new THREE.Vector3(1, 0, 0);
 const Z = new THREE.Vector3(0, 0, 1);
 const qDown = new THREE.Quaternion().setFromAxisAngle(X, -Math.PI / 2);
 const qSpin = new THREE.Quaternion();
-const qLook = qDown.clone(); // camera orientation (in film mode, relative to the film's spin)
+const qLook = qDown.clone(); // camera orientation (relative to shaft spin)
 const qDeltaY = new THREE.Quaternion();
 const qDeltaX = new THREE.Quaternion();
 const qDeltaZ = new THREE.Quaternion();
@@ -216,38 +301,63 @@ const DRAG_SENS = 0.004;
 const buttons = {
   film: document.getElementById("film"),
   free: document.getElementById("free"),
-  fall: document.getElementById("fall"),
+  flight: document.getElementById("flight"),
+  spin: document.getElementById("spin"),
+  sound: document.getElementById("sound"),
 };
-function currentTurn() {
-  return (state.t / loopSeconds) * (Math.PI / 2);
+function syncButtons() {
+  buttons.film.setAttribute("aria-pressed", state.mode === "film");
+  buttons.free.setAttribute("aria-pressed", state.mode === "free");
+  buttons.flight.setAttribute("aria-pressed", state.flight !== "hover");
+  buttons.flight.textContent = FLIGHT_LABELS[state.flight];
+  buttons.spin.setAttribute("aria-pressed", state.spinDir !== 0);
+  buttons.spin.textContent = SPIN_LABELS[state.spinDir];
+}
+function setFlight(next) {
+  if (next !== "hover") state.lastFlight = next;
+  state.flight = next;
+  syncButtons();
+}
+function setSpin(dir) {
+  state.spinDir = dir;
+  syncButtons();
 }
 function setMode(mode) {
-  if (mode === "free" && state.mode === "film") {
-    // Keep the exact current view when leaving film mode instead of snapping.
-    qSpin.setFromAxisAngle(Y, currentTurn());
-    qLook.premultiply(qSpin).normalize();
-  } else if (mode === "film") {
-    // Return to the film's straight-down shot.
-    qLook.copy(qDown);
-  }
   state.mode = mode;
-  buttons.film.setAttribute("aria-pressed", mode === "film");
-  buttons.free.setAttribute("aria-pressed", mode === "free");
-}
-function setFalling(on) {
-  state.falling = on;
-  buttons.fall.setAttribute("aria-pressed", on);
-  buttons.fall.textContent = on ? "Falling" : "Hovering";
+  if (mode === "film") {
+    // Return to the film's straight-down shot with forward spin and fall.
+    qLook.copy(qDown);
+    state.spinAngle = (state.t / loopSeconds) * (Math.PI / 2);
+    state.spinDir = 1;
+    state.flight = "down";
+    state.lastFlight = "down";
+  } else {
+    // Keep the exact current view and stop spin (user can re-enable Spin freely).
+    state.spinDir = 0;
+  }
+  syncButtons();
 }
 buttons.film.onclick = () => setMode("film");
 buttons.free.onclick = () => setMode("free");
-buttons.fall.onclick = () => setFalling(!state.falling);
+buttons.flight.onclick = () => {
+  const next = FLIGHT_MODES[(FLIGHT_MODES.indexOf(state.flight) + 1) % FLIGHT_MODES.length];
+  setFlight(next);
+};
+buttons.spin.onclick = () => {
+  const next = SPIN_MODES[(SPIN_MODES.indexOf(state.spinDir) + 1) % SPIN_MODES.length];
+  setSpin(next);
+};
+buttons.sound.onclick = () => toggleSound();
+syncButtons();
+
 const speedInput = document.getElementById("speed");
 speedInput.oninput = () => (state.speed = Number(speedInput.value));
 addEventListener("keydown", (e) => {
-  if (e.key === " ") setFalling(!state.falling);
+  if (e.key === " ") setFlight(state.flight === "hover" ? state.lastFlight : "hover");
   else if (e.key === "f") setMode("film");
   else if (e.key === "l") setMode("free");
+  else if (e.key === "r") buttons.spin.click();
+  else if (e.key === "m") toggleSound();
   else if (e.key === "q" || e.key === "e") {
     qDeltaZ.setFromAxisAngle(Z, e.key === "q" ? 0.08 : -0.08);
     qLook.multiply(qDeltaZ).normalize();
@@ -288,9 +398,11 @@ wake();
 const vrButton = VRButton.createButton(renderer);
 vrButton.id = "vr";
 document.getElementById("vrslot").append(vrButton);
-renderer.xr.addEventListener("sessionstart", () => setFalling(false));
+renderer.xr.addEventListener("sessionstart", () => setFlight("hover"));
 for (let i = 0; i < 2; i++) {
-  renderer.xr.getController(i).addEventListener("select", () => setFalling(!state.falling));
+  renderer.xr.getController(i).addEventListener("select", () =>
+    setFlight(state.flight === "hover" ? state.lastFlight : "hover"),
+  );
 }
 
 // The film's 18 mm lens: 90 degrees across, whatever the window's shape.
@@ -312,19 +424,24 @@ renderer.setAnimationLoop(() => {
   const dt = Math.min(timer.getDelta(), 0.1) * state.speed;
   state.t += dt;
   const inVR = renderer.xr.isPresenting;
-  if (state.falling) {
-    state.fall += dt * (inVR ? VR_FALL_SPEED : (FILM_FALL_MODULES * H) / loopSeconds);
+
+  let dir = 0;
+  if (state.flight === "down") dir = 1;
+  else if (state.flight === "up") dir = -1;
+  else if (state.flight === "tide") {
+    state.tideT += dt;
+    dir = Math.cos((state.tideT * 2 * Math.PI) / 24);
   }
-  rig.position.y = -(state.fall % H);
+  const baseSpeed = inVR ? VR_FALL_SPEED : (FILM_FALL_MODULES * H) / loopSeconds;
+  state.fall += dt * dir * baseSpeed;
+  rig.position.y = -(((state.fall % H) + H) % H);
   placeBalls(state.t);
+  updateShepard(dt, dir);
 
   if (!inVR) {
-    if (state.mode === "film") {
-      qSpin.setFromAxisAngle(Y, currentTurn());
-      camera.quaternion.copy(qSpin).multiply(qLook);
-    } else {
-      camera.quaternion.copy(qLook);
-    }
+    state.spinAngle += dt * state.spinDir * (Math.PI / 2 / loopSeconds);
+    qSpin.setFromAxisAngle(Y, state.spinAngle);
+    camera.quaternion.copy(qSpin).multiply(qLook);
   }
   renderer.render(scene, camera);
 });

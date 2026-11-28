@@ -50,11 +50,13 @@
 <body>
 <div id="status">Loading the well…</div>
 <div class="hud" id="hud">
-  <button id="film" aria-pressed="true" title="The camera falls and turns, as in the film (F)">Film</button>
-  <button id="free" aria-pressed="false" title="Look around yourself; drag to look (L)">Free look</button>
-  <button id="fall" aria-pressed="true" title="Fall or hover (Space)">Falling</button>
+  <button id="film" aria-pressed="true" title="Reset to the film shot: falling and turning (F)">Film</button>
+  <button id="free" aria-pressed="false" title="Free look without spin (L)">Free look</button>
+  <button id="flight" aria-pressed="true" title="Cycle flight direction: Fall / Tide / Rise / Hover (Space pauses)">Fall</button>
+  <button id="spin" aria-pressed="true" title="Cycle shaft spin: Forward / Reverse / Off (R)">Spin ↻</button>
+  <button id="sound" aria-pressed="false" title="Toggle Shepard-tone soundscape (M)">Sound</button>
   <label title="Speed of everything">Speed <input id="speed" type="range" min="0" max="2" step="0.05" value="1"></label>
-  <span class="hint">Drag to look</span>
+  <span class="hint">Drag · Q/E roll</span>
   <span id="vrslot"></span>
 </div>
 <script type="module" src="main.js"></script>
