@@ -29,7 +29,7 @@ const MODULES_EACH_WAY = 7;    // beyond that the fog has swallowed everything
 const statusEl = document.getElementById("status");
 const hud = document.getElementById("hud");
 
-const ASSET_V = "14";
+const ASSET_V = "15";
 const [meta, bin, lightmap] = await Promise.all([
   fetch(`assets/module.json?v=${ASSET_V}`).then((r) => r.json()),
   fetch(`assets/module.bin?v=${ASSET_V}`).then((r) => r.arrayBuffer()),
@@ -438,9 +438,9 @@ let shepardPhase = 0;
 
 function toggleSound(force) {
   soundOn = typeof force === "boolean" ? force : !soundOn;
-  buttons.sound.setAttribute("aria-pressed", soundOn);
-  buttons.soundOff.hidden = soundOn;
-  buttons.soundOn.hidden = !soundOn;
+  buttons.sound.setAttribute("aria-pressed", String(soundOn));
+  buttons.soundOff.toggleAttribute("hidden", soundOn);
+  buttons.soundOn.toggleAttribute("hidden", !soundOn);
   if (soundOn && !audio) {
     const ctx = new AudioContext();
     const filter = ctx.createBiquadFilter();
@@ -1052,7 +1052,6 @@ const buttons = {
   mode: document.getElementById("mode"),
   flight: document.getElementById("flight-btn"),
   flightIco: document.getElementById("flight-ico"),
-  flightLabel: document.getElementById("flight-label"),
   spin: document.getElementById("spin-btn"),
   spinIco: document.getElementById("spin-ico"),
   grav: document.getElementById("grav-btn"),
@@ -1097,7 +1096,6 @@ function syncButtons() {
   buttons.mode.textContent = state.mode === "explore" ? "Explore" : "Drift";
 
   buttons.flight.setAttribute("aria-pressed", state.flight !== "hover");
-  buttons.flightLabel.textContent = FLIGHT_LABELS[state.flight];
   for (const opt of menus.flight.el.querySelectorAll(".menu-opt")) {
     const active = opt.dataset.flight === state.flight;
     opt.setAttribute("aria-checked", active);

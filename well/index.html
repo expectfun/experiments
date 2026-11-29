@@ -44,6 +44,8 @@
   .menu-btn .caret { font-size: 9px; opacity: 0.6; }
   .ico { width: 14px; height: 14px; flex: none; display: inline-block; }
   [hidden] { display: none !important; }
+  #sound[aria-pressed="true"] #sound-ico-off { display: none !important; }
+  #sound[aria-pressed="false"] #sound-ico-on { display: none !important; }
   .popup {
     position: absolute;
     left: 50%;
@@ -135,8 +137,8 @@
   <button id="mode" aria-pressed="false" title="Switch between Drift and Explore (Tab)">Drift</button>
 
   <div class="menu-wrap only-drift">
-    <button id="flight-btn" class="menu-btn" aria-haspopup="menu" aria-expanded="false" aria-pressed="true" title="Choose drift direction (Space pauses)">
-      <span class="ico" id="flight-ico"></span><span id="flight-label">Side 1</span><span class="caret">▴</span>
+    <button id="flight-btn" class="menu-btn" aria-haspopup="menu" aria-expanded="false" aria-pressed="true" aria-label="Choose drift direction" title="Choose drift direction (Space pauses)">
+      <span class="ico" id="flight-ico"></span><span class="caret">▴</span>
     </button>
     <div class="popup" id="flight-menu" role="menu" hidden>
       <button class="menu-opt" role="menuitemradio" data-flight="down" aria-checked="true">
@@ -207,8 +209,8 @@
   </div>
 
   <button id="sound" class="icon-btn" aria-pressed="false" aria-label="Toggle Shepard-tone soundscape" title="Toggle Shepard-tone soundscape (M)">
-    <svg class="ico" id="sound-ico-off" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6v4h3l3.5 3V3L5.5 6h-3zM11.5 6l3 4M14.5 6l-3 4"/></svg>
-    <svg class="ico" id="sound-ico-on" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" hidden><path d="M2.5 6v4h3l3.5 3V3L5.5 6h-3zM11.5 5.5a3.5 3.5 0 0 1 0 5M13.5 3.5a6.2 6.2 0 0 1 0 9"/></svg>
+    <svg class="ico" id="sound-ico-off" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6v4h3l3.5 3V3L5.5 6h-3z"/><path d="M2 2l12 12"/></svg>
+    <svg class="ico" id="sound-ico-on" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6v4h3l3.5 3V3L5.5 6h-3zM11.5 5.5a3.5 3.5 0 0 1 0 5M13.5 3.5a6.2 6.2 0 0 1 0 9"/></svg>
   </button>
 
   <button id="reset" class="icon-btn only-drift" aria-label="Reset to film shot" title="Reset to film shot (F)">
@@ -225,6 +227,6 @@
   addEventListener("error", (e) => showErr(e.message || "script error"));
   addEventListener("unhandledrejection", (e) => showErr(e.reason?.message || String(e.reason)));
 </script>
-<script type="module" src="main.js?v=14"></script>
+<script type="module" src="main.js?v=15"></script>
 </body>
 </html>
