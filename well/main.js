@@ -88,63 +88,79 @@ const fogUniforms = () => ({
 
 lightmap.colorSpace = THREE.NoColorSpace;
 lightmap.anisotropy = renderer.capabilities.getMaxAnisotropy();
-const wellMaterial = new THREE.ShaderMaterial({
-  uniforms: {
-    ...fogUniforms(),
-    lightmap: { value: lightmap },
-    lightScale: { value: meta.lightScale },
-    white: { value: new THREE.Vector3(...WHITE) },
-    teal: { value: new THREE.Vector3(...TEAL) },
-  },
-  vertexShader: vertex,
-  fragmentShader: /* glsl */ `
-    ${common}
-    uniform sampler2D lightmap;
-    uniform float lightScale;
-    uniform vec3 white, teal;
-    varying vec2 vUv;
-    varying vec3 vPos;
-    void main() {
-      float f = fade();
-      // Hybrid 4-wall mineral cycle (360-degree seamless hue loop) + subtle Shepard
-      // sawtooth lightness ramp across each wall clockwise around the shaft.
-      vec3 tint;
-      float u;
-      if (abs(vPos.z) > abs(vPos.x)) {
-        if (vPos.z < 0.0) {
-          // -Z wall (Gravity 5): warm ivory
-          tint = vec3(1.09, 1.02, 0.87);
-          u = clamp((vPos.x / 8.0) * 0.5 + 0.5, 0.0, 1.0);
+const wellMaterialFor = (modK) =>
+  new THREE.ShaderMaterial({
+    uniforms: {
+      ...fogUniforms(),
+      lightmap: { value: lightmap },
+      lightScale: { value: meta.lightScale },
+      white: { value: new THREE.Vector3(...WHITE) },
+      teal: { value: new THREE.Vector3(...TEAL) },
+      modK: { value: modK },
+    },
+    vertexShader: vertex,
+    fragmentShader: /* glsl */ `
+      ${common}
+      uniform sampler2D lightmap;
+      uniform float lightScale;
+      uniform vec3 white, teal;
+      uniform float modK;
+      varying vec2 vUv;
+      varying vec3 vPos;
+      void main() {
+        float f = fade();
+        // 4 mineral tones shared as warp (vertical walls) and weft (4 braided spiral staircases).
+        vec3 wallTint;
+        float u;
+        float arm;
+        if (abs(vPos.z) > abs(vPos.x)) {
+          if (vPos.z < 0.0) {
+            // -Z wall (Gravity 5, arm 0): warm ivory
+            arm = 0.0;
+            wallTint = vec3(1.09, 1.02, 0.87);
+            u = clamp((vPos.x / 8.0) * 0.5 + 0.5, 0.0, 1.0);
+          } else {
+            // +Z wall (Gravity 6, arm 2): cool ice-slate
+            arm = 2.0;
+            wallTint = vec3(0.85, 0.98, 1.11);
+            u = clamp((-vPos.x / 8.0) * 0.5 + 0.5, 0.0, 1.0);
+          }
         } else {
-          // +Z wall (Gravity 6): cool ice-slate
-          tint = vec3(0.85, 0.98, 1.11);
-          u = clamp((-vPos.x / 8.0) * 0.5 + 0.5, 0.0, 1.0);
+          if (vPos.x >= 0.0) {
+            // +X wall (Gravity 4, arm 1): dusty blush
+            arm = 1.0;
+            wallTint = vec3(1.09, 0.91, 0.96);
+            u = clamp((vPos.z / 8.0) * 0.5 + 0.5, 0.0, 1.0);
+          } else {
+            // -X wall (Gravity 3, arm 3): pale sage
+            arm = 3.0;
+            wallTint = vec3(0.86, 1.07, 0.94);
+            u = clamp((-vPos.z / 8.0) * 0.5 + 0.5, 0.0, 1.0);
+          }
         }
-      } else {
-        if (vPos.x >= 0.0) {
-          // +X wall (Gravity 4): dusty blush
-          tint = vec3(1.09, 0.91, 0.96);
-          u = clamp((vPos.z / 8.0) * 0.5 + 0.5, 0.0, 1.0);
-        } else {
-          // -X wall (Gravity 3): pale sage
-          tint = vec3(0.86, 1.07, 0.94);
-          u = clamp((-vPos.z / 8.0) * 0.5 + 0.5, 0.0, 1.0);
-        }
+        float shepardRamp = mix(1.12, 0.76, u);
+        // Each of the 4 intertwined staircases gets a softer (65%) hint of its spiral's mineral stone.
+        float spiral = mod(arm - modK + 4.0, 4.0);
+        vec3 spiralTint;
+        if (spiral < 0.5) spiralTint = vec3(1.09, 1.02, 0.87);
+        else if (spiral < 1.5) spiralTint = vec3(1.09, 0.91, 0.96);
+        else if (spiral < 2.5) spiralTint = vec3(0.85, 0.98, 1.11);
+        else spiralTint = vec3(0.86, 1.07, 0.94);
+        vec3 stairAlbedo = white * mix(vec3(1.0), spiralTint, 0.65);
+
+        float isWall = step(7.98, max(abs(vPos.x), abs(vPos.z)));
+        vec3 nearAlbedo = mix(stairAlbedo, white * wallTint * shepardRamp, isWall);
+        // Mineral-tinted near the viewer, easing to unified teal abyss in the distance.
+        vec3 albedo = mix(nearAlbedo, teal, smoothstep(0.0, 0.5, f));
+        vec3 enc = texture2D(lightmap, vUv).rgb;
+        vec3 lit = albedo * enc * enc * lightScale;
+        gl_FragColor = vec4(mix(lit, fogColor, f), 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
-      float shepardRamp = mix(1.12, 0.76, u);
-      // Keep all staircases and landings crisp uniform white; tint only the 4 outer walls.
-      float isWall = step(7.98, max(abs(vPos.x), abs(vPos.z)));
-      vec3 nearAlbedo = mix(white, white * tint * shepardRamp, isWall);
-      // Mineral-tinted near the viewer, easing to unified teal abyss in the distance.
-      vec3 albedo = mix(nearAlbedo, teal, smoothstep(0.0, 0.5, f));
-      vec3 enc = texture2D(lightmap, vUv).rgb;
-      vec3 lit = albedo * enc * enc * lightScale;
-      gl_FragColor = vec4(mix(lit, fogColor, f), 1.0);
-      #include <tonemapping_fragment>
-      #include <colorspace_fragment>
-    }
-  `,
-});
+    `,
+  });
+const wellMaterials = [0, 1, 2, 3].map(wellMaterialFor);
 const glowMaterial = (rgb) =>
   new THREE.ShaderMaterial({
     uniforms: { ...fogUniforms(), glow: { value: new THREE.Vector3(...rgb) } },
@@ -225,8 +241,9 @@ const stripMaterials = [0, 1, 2, 3].map(stripMaterialFor);
 scene.add(new THREE.Mesh(new THREE.SphereGeometry(300, 16, 8), Object.assign(glowMaterial(FOG), { side: THREE.BackSide })));
 rig.add(scene.children.at(-1)); // it travels with the viewer
 for (let k = MODULES_MIN; k <= MODULES_MAX; k++) {
-  const well = new THREE.Mesh(wellGeo, wellMaterial);
-  const strips = new THREE.Mesh(stripGeo, stripMaterials[((k % 4) + 4) % 4]);
+  const mIdx = ((k % 4) + 4) % 4;
+  const well = new THREE.Mesh(wellGeo, wellMaterials[mIdx]);
+  const strips = new THREE.Mesh(stripGeo, stripMaterials[mIdx]);
   well.position.y = strips.position.y = -k * H;
   scene.add(well, strips);
 }
