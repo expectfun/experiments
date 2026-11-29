@@ -360,7 +360,10 @@ function buildBoundaryRail() {
 }
 scene.add(buildBoundaryRail());
 
-// ---------- 4 Asymmetric Architectural Landmarks ----------
+// ---------- Dedicated Start / Finish Threshold Gate at u = 0 ----------
+// Full-width architectural portal + two-sided glowing threshold strip inlaid across
+// the deck: crisp warm amber on Lap 1's face, diffused cyan ghost when seen through
+// the glass from underneath at 360 degrees (Lap 2)!
 function placeOnMobius(obj, u, v, lift = 0.17) {
   const fr = mobiusFrame(u, v);
   obj.position.copy(fr.pos).addScaledVector(fr.normal, lift);
@@ -371,9 +374,43 @@ function placeOnMobius(obj, u, v, lift = 0.17) {
 
 const orangeGlow = new THREE.MeshBasicMaterial({ color: 0xff6a10 });
 const tealGlow = new THREE.MeshBasicMaterial({ color: 0x14e8f5 });
+const amberBarGlow = new THREE.MeshBasicMaterial({ color: 0xffa038, side: THREE.FrontSide });
+const cyanBarGhost = new THREE.MeshBasicMaterial({
+  color: 0x28dce8,
+  transparent: true,
+  opacity: 0.48,
+  side: THREE.BackSide,
+  depthWrite: false,
+});
 const darkMonolithMat = new THREE.MeshStandardMaterial({ color: 0x0a1c24, roughness: 0.2, metalness: 0.5 });
 
-// 1. Meridian Asymmetric L-Arch + Swinging Orange Pendulum (u = 0.08, left side)
+const startGate = new THREE.Group();
+// Sleek full-width white architectural gantry spanning curb-to-curb
+const gatePostL = new THREE.Mesh(new THREE.BoxGeometry(0.28, 4.6, 0.28), stoneMat);
+gatePostL.position.set(-W / 2 + 0.25, 2.3, 0);
+const gatePostR = new THREE.Mesh(new THREE.BoxGeometry(0.28, 4.6, 0.28), stoneMat);
+gatePostR.position.set(W / 2 - 0.25, 2.3, 0);
+const gateTop = new THREE.Mesh(new THREE.BoxGeometry(W - 0.2, 0.26, 0.28), stoneMat);
+gateTop.position.set(0, 4.6, 0);
+const gateTopStrip = new THREE.Mesh(new THREE.BoxGeometry(W - 0.6, 0.06, 0.32), orangeGlow);
+gateTopStrip.position.set(0, 4.46, 0);
+startGate.add(gatePostL, gatePostR, gateTop, gateTopStrip);
+
+// Double-bar architectural threshold line inlaid across the full width of the deck
+for (const zOff of [-0.22, 0.22]) {
+  const barFront = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.3, 0.16), amberBarGlow);
+  barFront.rotation.x = -Math.PI / 2;
+  barFront.position.set(0, -0.125, zOff);
+  const barGhost = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.3, 0.22), cyanBarGhost);
+  barGhost.rotation.x = -Math.PI / 2;
+  barGhost.position.set(0, -0.145, zOff);
+  startGate.add(barFront, barGhost);
+}
+const START_GATE_U = 0.18;
+placeOnMobius(startGate, START_GATE_U, 0);
+
+// ---------- 4 Asymmetric Architectural Landmarks (shifted to 45, 135, 225, 315 deg) ----------
+// 1. Asymmetric L-Arch + Swinging Orange Pendulum (u = PI * 0.25, left side)
 const archGroup = new THREE.Group();
 const archPost = new THREE.Mesh(new THREE.BoxGeometry(0.45, 5.2, 0.45), stoneMat);
 archPost.position.set(-2.3, 2.6, 0);
@@ -387,18 +424,18 @@ const pendBob = new THREE.Mesh(new THREE.SphereGeometry(0.32, 24, 16), orangeGlo
 pendBob.position.y = -2.4;
 pendulumPivot.add(pendRod, pendBob);
 archGroup.add(archPost, archBeam, pendulumPivot);
-placeOnMobius(archGroup, 0.08, 0);
+placeOnMobius(archGroup, Math.PI * 0.25, 0);
 
-// 2. Dark 2001 Monolith + Orbiting Teal Ring (u = PI/2, right side)
+// 2. Dark 2001 Monolith + Orbiting Teal Ring (u = PI * 0.75, right side)
 const monoGroup = new THREE.Group();
 const monoSlab = new THREE.Mesh(new THREE.BoxGeometry(0.38, 4.2, 1.5), darkMonolithMat);
 monoSlab.position.set(2.3, 2.1, 0);
 const monoRing = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.04, 12, 48), tealGlow);
 monoRing.position.set(2.3, 2.4, 0);
 monoGroup.add(monoSlab, monoRing);
-placeOnMobius(monoGroup, Math.PI * 0.5, 0);
+placeOnMobius(monoGroup, Math.PI * 0.75, 0);
 
-// 3. Miniature Escher Stairway to Nowhere (echoing Well of Gravities, u = PI, left side)
+// 3. Miniature Escher Stairway to Nowhere (echoing Well of Gravities, u = PI * 1.25, left side)
 const stairGroup = new THREE.Group();
 for (let s = 0; s < 8; s++) {
   const step = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.35, 0.45), stoneMat);
@@ -407,9 +444,9 @@ for (let s = 0; s < 8; s++) {
 }
 const stairBall = new THREE.Mesh(new THREE.SphereGeometry(0.2, 20, 14), orangeGlow);
 stairGroup.add(stairBall);
-placeOnMobius(stairGroup, Math.PI, 0);
+placeOnMobius(stairGroup, Math.PI * 1.25, 0);
 
-// 4. Asymmetric Twin Beacon Spire (u = 3*PI/2, right side)
+// 4. Asymmetric Twin Beacon Spire (u = PI * 1.75, right side)
 const beaconGroup = new THREE.Group();
 const spire = new THREE.Mesh(new THREE.BoxGeometry(0.32, 4.8, 0.32), stoneMat);
 spire.position.set(2.35, 2.4, 0);
@@ -418,7 +455,7 @@ arm.position.set(1.7, 4.5, 0);
 const lamp = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), tealGlow);
 lamp.position.set(1.0, 4.15, 0);
 beaconGroup.add(spire, arm, lamp);
-placeOnMobius(beaconGroup, Math.PI * 1.5, 0);
+placeOnMobius(beaconGroup, Math.PI * 1.75, 0);
 
 // ---------- Companion Rolling Sphere ----------
 const companionBall = new THREE.Mesh(new THREE.SphereGeometry(0.28, 24, 16), orangeGlow);
@@ -492,7 +529,7 @@ scene.add(printFrontMesh, printGhostMesh);
 
 let printHead = 0;
 let printTotal = 0;
-let lastPrintU = 0.25;
+let lastPrintU = 0.02;
 let leftFoot = true;
 const printTrailU = []; // stores u values (0..4*PI) for the minimap trail
 const _printM4 = new THREE.Matrix4();
@@ -529,11 +566,99 @@ function dropFootprint(u, v) {
 const mapCanvas = document.getElementById("minimap");
 const mapCtx = mapCanvas.getContext("2d");
 const MAP_LANDMARKS = [
-  { u: 0.08, color: "#ff6a10", label: "A" },  // Meridian Pendulum Arch
-  { u: Math.PI * 0.5, color: "#14e8f5", label: "M" }, // Teal Monolith
-  { u: Math.PI, color: "#e8f4f6", label: "S" },       // Escher Stairs
-  { u: Math.PI * 1.5, color: "#14e8f5", label: "B" }, // Beacon Spire
+  { u: START_GATE_U, color: "#ffa038", isStart: true }, // Start / Finish Gate
+  { u: Math.PI * 0.25, color: "#ff6a10" },              // Pendulum Arch
+  { u: Math.PI * 0.75, color: "#14e8f5" },              // Teal Monolith
+  { u: Math.PI * 1.25, color: "#e8f4f6" },              // Escher Stairs
+  { u: Math.PI * 1.75, color: "#14e8f5" },              // Beacon Spire
 ];
+
+// ---------- Tiny 3D Holographic Möbius Strip on Left VR Hand ----------
+// A real ~18 cm 3D miniature Möbius ribbon hovering above your left palm in VR,
+// showing the Start Gate, all 4 landmarks, your footprint trail, and a glowing dot
+// on whichever side of the ribbon you're currently standing on!
+const MINI_SCALE = 0.0028;
+const vrMiniRoot = new THREE.Group();
+vrMiniRoot.position.set(0, 0.09, -0.05);
+vrMiniRoot.rotation.set(0.35, 0, 0);
+vrMiniRoot.visible = false;
+
+const vrMiniModel = new THREE.Group();
+vrMiniModel.scale.setScalar(MINI_SCALE);
+vrMiniRoot.add(vrMiniModel);
+
+// Translucent 3D miniature ribbon + wireframe edge
+const miniRibbon = new THREE.Mesh(
+  buildRibbonGeo(96, -W / 2, W / 2, 1, 0),
+  new THREE.MeshBasicMaterial({
+    color: 0x9cecf2,
+    transparent: true,
+    opacity: 0.32,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  }),
+);
+vrMiniModel.add(miniRibbon);
+
+// Miniature boundary rail
+vrMiniModel.add(buildBoundaryRail());
+
+// Miniature Start/Finish Gate + 4 landmark pins on the 3D hologram
+for (const lm of MAP_LANDMARKS) {
+  const fr = mobiusFrame(lm.u, 0);
+  if (lm.isStart) {
+    const bar = new THREE.Mesh(
+      new THREE.BoxGeometry(W * 1.15, 0.9, 1.1),
+      new THREE.MeshBasicMaterial({ color: 0xffa038 }),
+    );
+    bar.position.copy(fr.pos).addScaledVector(fr.normal, 0.6);
+    bar.quaternion.copy(basisQuaternion(fr.right, fr.normal, fr.forward));
+    vrMiniModel.add(bar);
+  } else {
+    const pin = new THREE.Mesh(
+      new THREE.SphereGeometry(1.1, 10, 8),
+      new THREE.MeshBasicMaterial({ color: lm.color }),
+    );
+    pin.position.copy(fr.pos).addScaledVector(fr.normal, 2.2);
+    vrMiniModel.add(pin);
+  }
+}
+
+// Miniature live footprint trail dots
+const vrMiniTrailMat = new THREE.MeshBasicMaterial({ color: 0xffaa44 });
+const vrMiniTrail = new THREE.InstancedMesh(new THREE.SphereGeometry(0.6, 8, 6), vrMiniTrailMat, MAX_PRINTS);
+vrMiniTrail.count = 0;
+vrMiniTrail.frustumCulled = false;
+vrMiniModel.add(vrMiniTrail);
+
+// Miniature live YOU marker (amber on Lap 1, cyan on Lap 2, white in Float)
+const vrMiniYouMat = new THREE.MeshBasicMaterial({ color: 0xff8828 });
+const vrMiniYou = new THREE.Mesh(new THREE.SphereGeometry(1.85, 14, 10), vrMiniYouMat);
+vrMiniModel.add(vrMiniYou);
+
+const vrHands = { left: null, right: null };
+let vrMiniOpen = true;
+let vrLeftY = false;
+
+function updateVRMiniRibbon() {
+  if (!vrMiniRoot.visible) return;
+  const isLap1 = state.u < TWO_PI;
+  vrMiniYouMat.color.setHex(state.mode === "float" ? 0xffffff : isLap1 ? 0xff8828 : 0x14e8f5);
+  if (state.mode === "walk") {
+    const fr = mobiusFrame(state.u, state.v);
+    vrMiniYou.position.copy(fr.pos).addScaledVector(fr.normal, 2.4);
+  } else {
+    vrMiniYou.position.copy(state.floatPos);
+  }
+  const m4 = new THREE.Matrix4();
+  for (let i = 0; i < printTrailU.length; i++) {
+    const fr = mobiusFrame(printTrailU[i], 0);
+    m4.makeTranslation(fr.pos.x + fr.normal.x * 0.9, fr.pos.y + fr.normal.y * 0.9, fr.pos.z + fr.normal.z * 0.9);
+    vrMiniTrail.setMatrixAt(i, m4);
+  }
+  vrMiniTrail.count = printTrailU.length;
+  vrMiniTrail.instanceMatrix.needsUpdate = true;
+}
 
 // Project a 3D world point on/near the Möbius strip to a clean tilted isometric 2D view
 function projectMap(p) {
@@ -597,21 +722,32 @@ function drawMinimap() {
     c.fill();
   }
 
-  // Draw the 4 landmarks (with a tiny stem pointing along their upright normal!)
+  // Draw Start/Finish threshold + 4 landmarks (with stems along their upright normal)
   for (const lm of MAP_LANDMARKS) {
     const fr = mobiusFrame(lm.u, 0);
-    const base = projectMap(fr.pos);
-    const tip = projectMap(fr.pos.clone().addScaledVector(fr.normal, 4.2));
-    c.strokeStyle = lm.color;
-    c.lineWidth = 2.4;
-    c.beginPath();
-    c.moveTo(base.x, base.y);
-    c.lineTo(tip.x, tip.y);
-    c.stroke();
-    c.fillStyle = lm.color;
-    c.beginPath();
-    c.arc(tip.x, tip.y, 4.2, 0, TWO_PI);
-    c.fill();
+    if (lm.isStart) {
+      const pL = projectMap(mobiusPoint(lm.u, -W * 0.72));
+      const pR = projectMap(mobiusPoint(lm.u, W * 0.72));
+      c.strokeStyle = "#ffa038";
+      c.lineWidth = 4.5;
+      c.beginPath();
+      c.moveTo(pL.x, pL.y);
+      c.lineTo(pR.x, pR.y);
+      c.stroke();
+    } else {
+      const base = projectMap(fr.pos);
+      const tip = projectMap(fr.pos.clone().addScaledVector(fr.normal, 4.2));
+      c.strokeStyle = lm.color;
+      c.lineWidth = 2.4;
+      c.beginPath();
+      c.moveTo(base.x, base.y);
+      c.lineTo(tip.x, tip.y);
+      c.stroke();
+      c.fillStyle = lm.color;
+      c.beginPath();
+      c.arc(tip.x, tip.y, 4.2, 0, TWO_PI);
+      c.fill();
+    }
   }
 
   // Draw current viewer position & side indicator
@@ -653,15 +789,16 @@ function drawMinimap() {
   c.fillText(label, 148, 282);
 }
 
-// ---------- Player State: Walk (manual by default!) vs Float ----------
+// ---------- Player State: Walk (manual by default, starting just behind Start Gate!) ----------
+const START_U = 0.02; // ~5 m behind the Start Gate at u = 0.18 so you walk straight through it!
 const state = {
   mode: "walk",
   autoWalk: false, // manual by default; click Auto or press Space to cruise
   hasMoved: false,
-  u: 0.25,
+  u: START_U,
   v: 0.0,
   yaw: 0,
-  pitch: -0.08,
+  pitch: -0.05,
   floatPos: new THREE.Vector3(),
   floatVel: new THREE.Vector3(),
   floatQuat: new THREE.Quaternion(),
@@ -707,10 +844,10 @@ buttons.map.onclick = () => {
 };
 buttons.reset.onclick = () => {
   state.mode = "walk";
-  state.u = 0.25;
+  state.u = START_U;
   state.v = 0;
   state.yaw = 0;
-  state.pitch = -0.08;
+  state.pitch = -0.05;
   state.autoWalk = false;
   state.hasMoved = false;
   printHead = printTotal = 0;
@@ -795,14 +932,41 @@ let vrLeftGrip = false;
 let vrStartAt = 0;
 renderer.xr.addEventListener("sessionstart", () => {
   vrStartAt = performance.now();
+  vrMiniOpen = true;
   state.mode = "walk";
   state.autoWalk = false; // manual by default in VR too; right trigger toggles Auto
+  if (vrHands.left) {
+    vrHands.left.add(vrMiniRoot);
+    vrMiniRoot.visible = true;
+  }
   syncUI();
+});
+renderer.xr.addEventListener("sessionend", () => {
+  vrHands.left = vrHands.right = null;
+  vrMiniRoot.visible = false;
 });
 for (let i = 0; i < 2; i++) {
   const ctrl = renderer.xr.getController(i);
+  ctrl.addEventListener("connected", (e) => {
+    const hand = e.data?.handedness;
+    if (hand === "left" || hand === "right") {
+      vrHands[hand] = ctrl;
+      if (hand === "left") {
+        ctrl.add(vrMiniRoot);
+        vrMiniRoot.visible = renderer.xr.isPresenting && vrMiniOpen;
+      }
+    }
+  });
+  ctrl.addEventListener("disconnected", () => {
+    if (vrHands.left === ctrl) {
+      vrHands.left = null;
+      vrMiniRoot.visible = false;
+    }
+    if (vrHands.right === ctrl) vrHands.right = null;
+  });
   ctrl.addEventListener("select", () => {
     if (performance.now() - vrStartAt < 400) return;
+    if (vrHands.left === ctrl) return;
     if (state.mode === "walk") { state.autoWalk = !state.autoWalk; state.hasMoved = true; syncUI(); }
   });
   rig.add(ctrl);
@@ -869,6 +1033,12 @@ renderer.setAnimationLoop(() => {
             setMode(state.mode === "walk" ? "float" : "walk");
           }
           vrLeftGrip = grip;
+          const yBtn = Boolean(gp.buttons[5]?.pressed);
+          if (performance.now() - vrStartAt > 400 && yBtn && !vrLeftY) {
+            vrMiniOpen = !vrMiniOpen;
+            vrMiniRoot.visible = vrMiniOpen;
+          }
+          vrLeftY = yBtn;
         } else if (src.handedness === "right") {
           if (Math.abs(ax) > 0.65 && vrSnapReady) {
             state.yaw -= Math.sign(ax) * (Math.PI / 6);
@@ -955,7 +1125,8 @@ renderer.setAnimationLoop(() => {
   }
 
   skyDome.position.copy(rig.position);
-  if (!inVR) drawMinimap();
+  if (inVR) updateVRMiniRibbon();
+  else drawMinimap();
   renderer.render(scene, camera);
 });
 
