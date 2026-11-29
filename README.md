@@ -11,3 +11,4 @@ It's not meant to create useful products, it's meant to test the limits of small
 - [Shadow test](shadow-test/): three interactive versions of a sculpture that should cast three different word shadows, with prompts, provenance and reported usage.
 
 - [Well of Gravities](well/): an endless square shaft of staircases with two gravities, baked from Blender Cycles into a real-time WebGL / WebXR experience.
+- [Möbius Strip](strip/): a walkable 3D / WebXR non-orientable architectural bridge with a frosted-glass floor, asymmetric landmarks, and glowing footprints under an open twilight horizon.
