@@ -494,6 +494,7 @@ let printHead = 0;
 let printTotal = 0;
 let lastPrintU = 0.25;
 let leftFoot = true;
+const printTrailU = []; // stores u values (0..4*PI) for the minimap trail
 const _printM4 = new THREE.Matrix4();
 const _printQ = new THREE.Quaternion();
 const _printS = new THREE.Vector3();
@@ -520,6 +521,136 @@ function dropFootprint(u, v) {
   printFrontMesh.count = printGhostMesh.count = printTotal;
   printFrontMesh.instanceMatrix.needsUpdate = true;
   printGhostMesh.instanceMatrix.needsUpdate = true;
+  printTrailU.push(u);
+  if (printTrailU.length > MAX_PRINTS) printTrailU.shift();
+}
+
+// ---------- 3D Isometric Möbius Mini-Map ----------
+const mapCanvas = document.getElementById("minimap");
+const mapCtx = mapCanvas.getContext("2d");
+const MAP_LANDMARKS = [
+  { u: 0.08, color: "#ff6a10", label: "A" },  // Meridian Pendulum Arch
+  { u: Math.PI * 0.5, color: "#14e8f5", label: "M" }, // Teal Monolith
+  { u: Math.PI, color: "#e8f4f6", label: "S" },       // Escher Stairs
+  { u: Math.PI * 1.5, color: "#14e8f5", label: "B" }, // Beacon Spire
+];
+
+// Project a 3D world point on/near the Möbius strip to a clean tilted isometric 2D view
+function projectMap(p) {
+  // Tilt 38 deg forward and rotate slightly so the 180-deg Möbius twist is clearly visible
+  const rotY = 0.55;
+  const rx = p.x * Math.cos(rotY) - p.z * Math.sin(rotY);
+  const rz = p.x * Math.sin(rotY) + p.z * Math.cos(rotY);
+  const tilt = 0.68;
+  const py = p.y * Math.cos(tilt) - rz * Math.sin(tilt);
+  const depth = p.y * Math.sin(tilt) + rz * Math.cos(tilt);
+  const scale = 3.2;
+  return { x: 148 + rx * scale, y: 142 - py * scale, depth };
+}
+
+function drawMinimap() {
+  if (mapCanvas.hidden) return;
+  const c = mapCtx;
+  c.clearRect(0, 0, 296, 296);
+
+  // Draw the Möbius ribbon as depth-sorted translucent quads so the twist reads clearly
+  const segs = 72;
+  const quads = [];
+  for (let i = 0; i < segs; i++) {
+    const u0 = (i / segs) * TWO_PI;
+    const u1 = ((i + 1) / segs) * TWO_PI;
+    const p00 = projectMap(mobiusPoint(u0, -W * 0.65));
+    const p01 = projectMap(mobiusPoint(u0, W * 0.65));
+    const p11 = projectMap(mobiusPoint(u1, W * 0.65));
+    const p10 = projectMap(mobiusPoint(u1, -W * 0.65));
+    const avgDepth = (p00.depth + p01.depth + p11.depth + p10.depth) * 0.25;
+    const fr = mobiusFrame((u0 + u1) * 0.5, 0);
+    // Brighten quads facing up/viewer
+    const face = fr.normal.y * 0.5 + 0.5;
+    quads.push({ p00, p01, p11, p10, avgDepth, face });
+  }
+  quads.sort((a, b) => a.avgDepth - b.avgDepth);
+
+  for (const q of quads) {
+    c.beginPath();
+    c.moveTo(q.p00.x, q.p00.y);
+    c.lineTo(q.p01.x, q.p01.y);
+    c.lineTo(q.p11.x, q.p11.y);
+    c.lineTo(q.p10.x, q.p10.y);
+    c.closePath();
+    const alpha = 0.14 + q.face * 0.24;
+    c.fillStyle = `rgba(180, 232, 238, ${alpha.toFixed(2)})`;
+    c.fill();
+    c.strokeStyle = "rgba(180, 235, 240, 0.22)";
+    c.lineWidth = 1;
+    c.stroke();
+  }
+
+  // Draw footprint trail (amber on Lap 1, cyan on Lap 2)
+  for (let i = 0; i < printTrailU.length; i++) {
+    const u = printTrailU[i];
+    const fr = mobiusFrame(u, 0);
+    const pt = projectMap(fr.pos.clone().addScaledVector(fr.normal, 0.6));
+    c.fillStyle = u < TWO_PI ? "rgba(255, 162, 76, 0.75)" : "rgba(38, 224, 238, 0.75)";
+    c.beginPath();
+    c.arc(pt.x, pt.y, 2.4, 0, TWO_PI);
+    c.fill();
+  }
+
+  // Draw the 4 landmarks (with a tiny stem pointing along their upright normal!)
+  for (const lm of MAP_LANDMARKS) {
+    const fr = mobiusFrame(lm.u, 0);
+    const base = projectMap(fr.pos);
+    const tip = projectMap(fr.pos.clone().addScaledVector(fr.normal, 4.2));
+    c.strokeStyle = lm.color;
+    c.lineWidth = 2.4;
+    c.beginPath();
+    c.moveTo(base.x, base.y);
+    c.lineTo(tip.x, tip.y);
+    c.stroke();
+    c.fillStyle = lm.color;
+    c.beginPath();
+    c.arc(tip.x, tip.y, 4.2, 0, TWO_PI);
+    c.fill();
+  }
+
+  // Draw current viewer position & side indicator
+  const isLap1 = state.u < TWO_PI;
+  const userCol = state.mode === "float" ? "#ffffff" : isLap1 ? "#ff8828" : "#14e8f5";
+  let userPt, headPt;
+  if (state.mode === "walk") {
+    const fr = mobiusFrame(state.u, state.v);
+    userPt = projectMap(fr.pos.clone().addScaledVector(fr.normal, 1.5));
+    camera.getWorldDirection(_fwd);
+    headPt = projectMap(fr.pos.clone().addScaledVector(fr.normal, 1.5).addScaledVector(_fwd, 6.0));
+  } else {
+    userPt = projectMap(state.floatPos);
+    camera.getWorldDirection(_fwd);
+    headPt = projectMap(state.floatPos.clone().addScaledVector(_fwd, 6.0));
+  }
+  // Facing vector tick
+  c.strokeStyle = userCol;
+  c.lineWidth = 3;
+  c.beginPath();
+  c.moveTo(userPt.x, userPt.y);
+  c.lineTo(headPt.x, headPt.y);
+  c.stroke();
+  // Player dot with crisp white halo
+  c.fillStyle = userCol;
+  c.strokeStyle = "#ffffff";
+  c.lineWidth = 2.5;
+  c.beginPath();
+  c.arc(userPt.x, userPt.y, 6.5, 0, TWO_PI);
+  c.fill();
+  c.stroke();
+
+  // Bottom status inside minimap: clearly shows Side 1 (amber) vs Side 2 (cyan)
+  c.fillStyle = "rgba(225, 245, 245, 0.85)";
+  c.font = "600 20px -apple-system, system-ui, sans-serif";
+  c.textAlign = "center";
+  c.textBaseline = "bottom";
+  const label = state.mode === "float" ? "FLOAT · ZERO-G" : isLap1 ? "LAP 1 · UPRIGHT" : "LAP 2 · INVERTED";
+  c.fillText(label, 148, 282);
 }
 
 // ---------- Player State: Walk (manual by default!) vs Float ----------
@@ -539,6 +670,7 @@ const state = {
 const buttons = {
   mode: document.getElementById("mode"),
   auto: document.getElementById("auto"),
+  map: document.getElementById("map-btn"),
   reset: document.getElementById("reset"),
 };
 function syncUI() {
@@ -546,6 +678,7 @@ function syncUI() {
   buttons.mode.setAttribute("aria-pressed", String(state.mode === "float"));
   buttons.auto.setAttribute("aria-pressed", String(state.autoWalk));
   buttons.auto.style.display = state.mode === "walk" ? "" : "none";
+  buttons.map.setAttribute("aria-pressed", String(!mapCanvas.hidden));
 }
 
 function setMode(next) {
@@ -568,6 +701,10 @@ buttons.auto.onclick = () => {
   state.hasMoved = true;
   syncUI();
 };
+buttons.map.onclick = () => {
+  mapCanvas.hidden = !mapCanvas.hidden;
+  syncUI();
+};
 buttons.reset.onclick = () => {
   state.mode = "walk";
   state.u = 0.25;
@@ -578,6 +715,7 @@ buttons.reset.onclick = () => {
   state.hasMoved = false;
   printHead = printTotal = 0;
   printFrontMesh.count = printGhostMesh.count = 0;
+  printTrailU.length = 0;
   lastPrintU = state.u;
   syncUI();
 };
@@ -619,6 +757,7 @@ addEventListener("keydown", (e) => {
   keys.add(k);
   if (e.key === "Tab") { setMode(state.mode === "walk" ? "float" : "walk"); e.preventDefault(); }
   else if (e.key === " " && state.mode === "walk") { state.autoWalk = !state.autoWalk; state.hasMoved = true; syncUI(); e.preventDefault(); }
+  else if (k === "m") { buttons.map.click(); e.preventDefault(); }
   else if (k === "r") { buttons.reset.click(); e.preventDefault(); }
   else if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright", " ", "shift"].includes(k)) {
     state.hasMoved = true;
@@ -816,6 +955,7 @@ renderer.setAnimationLoop(() => {
   }
 
   skyDome.position.copy(rig.position);
+  if (!inVR) drawMinimap();
   renderer.render(scene, camera);
 });
 
