@@ -24,18 +24,20 @@ const FADE_FAR = 70;
 const EXPOSURE = 0.65;         // three.js's AgX is gentler than Blender's "Medium High Contrast"
 const FILM_FALL_MODULES = 2;   // per loop, as in the film: 24 m in 6 s
 const VR_FALL_SPEED = 1.2;     // metres per second when falling in VR: gentle, no turning
-const MODULES_EACH_WAY = 7;    // beyond that the fog has swallowed everything
+const MODULES_MIN = -6;        // spans +72 m above to -120 m below, covering the 4-module (48 m) helix wrap
+const MODULES_MAX = 10;
 
 const statusEl = document.getElementById("status");
 const hud = document.getElementById("hud");
 
-const ASSET_V = "15";
+const ASSET_V = "16";
 const [meta, bin, lightmap] = await Promise.all([
   fetch(`assets/module.json?v=${ASSET_V}`).then((r) => r.json()),
   fetch(`assets/module.bin?v=${ASSET_V}`).then((r) => r.arrayBuffer()),
   new THREE.TextureLoader().loadAsync(`assets/lightmap.png?v=${ASSET_V}`),
 ]);
 const H = meta.moduleHeight;
+const H4 = 4 * H; // 4-spiral helix repeats seamlessly every 4 modules (48 m)
 
 // ---------- Renderer, scene, viewer ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -182,13 +184,48 @@ stripGeo.setAttribute("position", new THREE.BufferAttribute(toYUp(take(stripVert
 wellGeo.computeBoundingSphere();
 stripGeo.computeBoundingSphere();
 
-const stripMaterial = glowMaterial(STRIP);
+const stripMaterialFor = (modK) =>
+  new THREE.ShaderMaterial({
+    uniforms: {
+      ...fogUniforms(),
+      glow: { value: new THREE.Vector3(...STRIP) },
+      modK: { value: modK },
+    },
+    vertexShader: vertex,
+    fragmentShader: /* glsl */ `
+      ${common}
+      uniform vec3 glow;
+      uniform float modK;
+      varying vec3 vPos;
+      void main() {
+        // Identify which wall arm (0=-Z, 1=+X, 2=+Z, 3=-X) this strip sits on,
+        // then shift by module index modK so each of the 4 intertwined helices
+        // keeps its own subtle mineral light temperature as it spirals down.
+        float arm;
+        if (abs(vPos.z) > abs(vPos.x)) {
+          arm = vPos.z < 0.0 ? 0.0 : 2.0;
+        } else {
+          arm = vPos.x >= 0.0 ? 1.0 : 3.0;
+        }
+        float spiral = mod(arm - modK + 4.0, 4.0);
+        vec3 tint;
+        if (spiral < 0.5) tint = vec3(1.14, 1.02, 0.78);       // warm ivory helix
+        else if (spiral < 1.5) tint = vec3(1.16, 0.84, 0.96);  // dusty blush helix
+        else if (spiral < 2.5) tint = vec3(0.76, 0.98, 1.18);  // cool ice-slate helix
+        else tint = vec3(0.80, 1.14, 0.90);                    // pale sage helix
+        gl_FragColor = vec4(mix(glow * tint, fogColor, fade()), 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+const stripMaterials = [0, 1, 2, 3].map(stripMaterialFor);
 // Beyond the last module: a sphere of pure fog, drawn through the same tone mapping.
 scene.add(new THREE.Mesh(new THREE.SphereGeometry(300, 16, 8), Object.assign(glowMaterial(FOG), { side: THREE.BackSide })));
 rig.add(scene.children.at(-1)); // it travels with the viewer
-for (let k = -MODULES_EACH_WAY; k <= MODULES_EACH_WAY; k++) {
+for (let k = MODULES_MIN; k <= MODULES_MAX; k++) {
   const well = new THREE.Mesh(wellGeo, wellMaterial);
-  const strips = new THREE.Mesh(stripGeo, stripMaterial);
+  const strips = new THREE.Mesh(stripGeo, stripMaterials[((k % 4) + 4) % 4]);
   well.position.y = strips.position.y = -k * H;
   scene.add(well, strips);
 }
@@ -204,7 +241,7 @@ const ccw = ([x, y, z], n) => {
 };
 const cw = (p, n = 1) => ccw(p, -n);
 const ballGeo = new THREE.SphereGeometry(meta.ballRadius, 32, 16);
-const levels = 2 * MODULES_EACH_WAY + 1;
+const levels = MODULES_MAX - MODULES_MIN + 1;
 const ballGroups = [
   { color: "orange", rgb: BALL_ORANGE },
   { color: "teal", rgb: BALL_TEAL },
@@ -237,7 +274,7 @@ const ballMeta = [];
   ballGroups.forEach((g, groupIdx) => {
     const color = groupIdx === 0 ? "orange" : "teal";
     for (let ballIdx = 0; ballIdx < g.list.length; ballIdx++) {
-      for (let k = -MODULES_EACH_WAY; k <= MODULES_EACH_WAY; k++) {
+      for (let k = MODULES_MIN; k <= MODULES_MAX; k++) {
         ballMeta.push({ idx: idx++, groupIdx, ballIdx, k, color });
       }
     }
@@ -401,7 +438,7 @@ function placeBalls(t, rawDt = 0.016) {
     const group = ballGroups[gIdx];
     let n = 0;
     for (let bIdx = 0; bIdx < group.list.length; bIdx++) {
-      for (let k = -MODULES_EACH_WAY; k <= MODULES_EACH_WAY; k++) {
+      for (let k = MODULES_MIN; k <= MODULES_MAX; k++) {
         const out = ballLivePos[flatIdx];
         if (hijack.phase === "idle") {
           scriptedBallPos(gIdx, bIdx, k, t, out);
@@ -849,8 +886,9 @@ function raycastShaft(ox, oy, oz, dx, dy, dz, maxDist = 40) {
   const invY = Math.abs(dy) > 1e-8 ? 1 / dy : 1e8;
   const invZ = Math.abs(dz) > 1e-8 ? 1 / dz : 1e8;
 
-  for (let k = -2; k <= 2; k++) {
-    const offY = -k * H;
+  const baseK = -Math.round(oy / H);
+  for (let dk = -2; dk <= 2; dk++) {
+    const offY = -(baseK + dk) * H;
     for (let i = 0; i < moduleBoxes.length; i++) {
       const b = moduleBoxes[i];
       const minY = b.minY + offY, maxY = b.maxY + offY;
@@ -1245,7 +1283,7 @@ function setMode(mode) {
     // Carry the exact current view and vertical position seamlessly into Explore.
     qSpin.setFromAxisAngle(Y, state.spinAngle);
     qLook.premultiply(qSpin).normalize();
-    player.pos.set(0, -(((state.fall % H) + H) % H), 0);
+    player.pos.set(0, -(((state.fall % H4) + H4) % H4), 0);
     player.vel.set(0, 0, 0);
     player.grounded = false;
     player.eyeOff = 0;
@@ -1568,8 +1606,9 @@ const _testPos = new THREE.Vector3();
 function hitsAnyBox(pos, r) {
   const limit = SHAFT_WALL - r;
   if (Math.abs(pos.x) > limit || Math.abs(pos.z) > limit) return true;
-  for (let k = -1; k <= 1; k++) {
-    const dy = -k * H;
+  const baseK = -Math.round(pos.y / H);
+  for (let dk = -1; dk <= 1; dk++) {
+    const dy = -(baseK + dk) * H;
     for (let i = 0; i < moduleBoxes.length; i++) {
       const b = moduleBoxes[i];
       const minY = b.minY + dy, maxY = b.maxY + dy;
@@ -1612,9 +1651,10 @@ function resolveCollisions(gravDir) {
   }
 
   // Stair & landing AABBs across nearby modules
+  const baseK = -Math.round(player.pos.y / H);
   for (let pass = 0; pass < 2; pass++) {
-    for (let k = -1; k <= 1; k++) {
-      const dy = -k * H;
+    for (let dk = -1; dk <= 1; dk++) {
+      const dy = -(baseK + dk) * H;
       for (let i = 0; i < moduleBoxes.length; i++) {
         const b = moduleBoxes[i];
         const minY = b.minY + dy, maxY = b.maxY + dy;
@@ -1691,9 +1731,10 @@ function pushOutPoint(pos, r) {
   if (pos.z < -limit) pos.z = -limit;
   else if (pos.z > limit) pos.z = limit;
 
+  const baseK = -Math.round(pos.y / H);
   for (let pass = 0; pass < 2; pass++) {
-    for (let k = -1; k <= 1; k++) {
-      const dy = -k * H;
+    for (let dk = -1; dk <= 1; dk++) {
+      const dy = -(baseK + dk) * H;
       for (let i = 0; i < moduleBoxes.length; i++) {
         const b = moduleBoxes[i];
         const minY = b.minY + dy, maxY = b.maxY + dy;
@@ -1748,8 +1789,8 @@ function stepExplore(rawDt, inVR, vrInput) {
         player.glideActive = false;
         player.grounded = true;
       }
-      // Wrap Y cleanly and place rig without fighting stair collisions mid-glide
-      player.pos.y = (((player.pos.y % H) + H) % H) - H;
+      // Wrap Y cleanly modulo 4 modules (48 m) so the 4-helix strips never jump
+      player.pos.y = (((player.pos.y % H4) + H4) % H4) - H4;
       if (inVR) {
         rig.position.copy(player.pos);
         rig.quaternion.copy(player.vrQuat);
@@ -1783,7 +1824,7 @@ function stepExplore(rawDt, inVR, vrInput) {
       const bp = ballLivePos[player.riding];
       const prevY = player.pos.y;
       player.pos.copy(bp);
-      player.pos.y = (((player.pos.y % H) + H) % H) - H;
+      player.pos.y = (((player.pos.y % H4) + H4) % H4) - H4;
       player.vel.set(0, 0, 0);
       if (inVR) {
         rig.position.copy(player.pos);
@@ -1849,8 +1890,8 @@ function stepExplore(rawDt, inVR, vrInput) {
   player.pos.addScaledVector(player.vel, dt);
   resolveCollisions(gravDir);
 
-  // Seamless endless vertical wrap modulo one module height
-  player.pos.y = (((player.pos.y % H) + H) % H) - H;
+  // Seamless endless vertical wrap modulo 4 modules (48 m) for the 4-helix strip cycle
+  player.pos.y = (((player.pos.y % H4) + H4) % H4) - H4;
 
   // Smooth eye height offset above collision sphere (desktop only; VR stays at ball center)
   const targetEye = !inVR && gravDir ? EYE_HEIGHT : 0;
@@ -1914,7 +1955,7 @@ renderer.setAnimationLoop(() => {
     }
     const baseSpeed = inVR ? VR_FALL_SPEED : (FILM_FALL_MODULES * H) / loopSeconds;
     state.fall += dt * dir * baseSpeed;
-    rig.position.set(0, -(((state.fall % H) + H) % H), 0);
+    rig.position.set(0, -(((state.fall % H4) + H4) % H4), 0);
     rig.quaternion.identity();
     updateShepard(dt, dir);
 
