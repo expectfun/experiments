@@ -741,12 +741,22 @@ renderer.setAnimationLoop(() => {
   }
 
   if (state.mode === "walk") {
-    // Move relative to current look yaw (+v points left, -v points right)
-    const cy = Math.cos(state.yaw), sy = Math.sin(state.yaw);
-    const moveU = (inFwd !== 0 || inRight !== 0)
-      ? (cy * inFwd + sy * inRight) * 5.2
-      : state.autoWalk ? 3.2 : 0;
-    const moveV = (sy * inFwd - cy * inRight) * 3.6;
+    // Project live camera look direction onto the strip's tangent plane so movement
+    // always follows your current POV (both mouse-look on Desktop and head-turn in VR!).
+    const fr0 = mobiusFrame(state.u, state.v);
+    camera.getWorldDirection(_fwd);
+    _fwd.addScaledVector(fr0.normal, -_fwd.dot(fr0.normal));
+    if (_fwd.lengthSq() > 1e-4) _fwd.normalize();
+    else _fwd.copy(fr0.forward);
+    _right.crossVectors(_fwd, fr0.normal).normalize();
+
+    _move.set(0, 0, 0).addScaledVector(_fwd, inFwd).addScaledVector(_right, inRight);
+    if (_move.lengthSq() > 1) _move.normalize();
+
+    const hasInput = inFwd !== 0 || inRight !== 0;
+    const moveU = hasInput ? _move.dot(fr0.forward) * 5.2 : state.autoWalk ? 3.2 : 0;
+    // fr0.right points along -v, so +right decreases v
+    const moveV = hasInput ? -_move.dot(fr0.right) * 4.2 : 0;
     state.u = ((state.u + (moveU / R) * dt) % FOUR_PI + FOUR_PI) % FOUR_PI;
     state.v = THREE.MathUtils.clamp(state.v + moveV * dt, -W / 2 + 0.65, W / 2 - 0.65);
 
