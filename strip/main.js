@@ -209,7 +209,7 @@ function mobiusFrame(u, v) {
   const pos = mobiusPoint(u, v, new THREE.Vector3());
   mobiusPoint(u + eps, v, _pu).sub(pos).normalize();
   mobiusPoint(u, v + eps, _pv).sub(pos).normalize();
-  const normal = new THREE.Vector3().crossVectors(_pv, _pu).normalize();
+  const normal = new THREE.Vector3().crossVectors(_pu, _pv).normalize(); // +Y (sky up) at u = 0
   const right = new THREE.Vector3().crossVectors(_pu, normal).normalize();
   return { pos, forward: _pu.clone(), right, normal };
 }
