@@ -741,10 +741,14 @@ renderer.setAnimationLoop(() => {
   }
 
   if (state.mode === "walk") {
-    const forwardSpeed = inFwd !== 0 ? inFwd * 5.2 : state.autoWalk ? 3.2 : 0;
-    const strafeSpeed = inRight * 3.2;
-    state.u = ((state.u + (forwardSpeed / R) * dt) % FOUR_PI + FOUR_PI) % FOUR_PI;
-    state.v = THREE.MathUtils.clamp(state.v + strafeSpeed * dt, -W / 2 + 0.65, W / 2 - 0.65);
+    // Move relative to current look yaw (+v points left, -v points right)
+    const cy = Math.cos(state.yaw), sy = Math.sin(state.yaw);
+    const moveU = (inFwd !== 0 || inRight !== 0)
+      ? (cy * inFwd + sy * inRight) * 5.2
+      : state.autoWalk ? 3.2 : 0;
+    const moveV = (sy * inFwd - cy * inRight) * 3.6;
+    state.u = ((state.u + (moveU / R) * dt) % FOUR_PI + FOUR_PI) % FOUR_PI;
+    state.v = THREE.MathUtils.clamp(state.v + moveV * dt, -W / 2 + 0.65, W / 2 - 0.65);
 
     // Drop two-sided stylized footprints every ~1.4 metres along the strip
     const du = Math.abs(state.u - lastPrintU);
