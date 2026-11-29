@@ -409,8 +409,11 @@ for (const zOff of [-0.22, 0.22]) {
 const START_GATE_U = 0.18;
 placeOnMobius(startGate, START_GATE_U, 0);
 
-// ---------- 4 Asymmetric Architectural Landmarks (shifted to 45, 135, 225, 315 deg) ----------
-// 1. Asymmetric L-Arch + Swinging Orange Pendulum (u = PI * 0.25, left side)
+// ---------- 4 Dual-Sided Asymmetric Landmarks (45, 135, 225, 315 deg) ----------
+// Each landmark looks like one thing on Lap 1, and reveals a hidden underside
+// counterpart (visible through the glass and hanging into Lap 2) when you return inverted!
+
+// 1. Asymmetric L-Arch + Swinging Orange Pendulum (Lap 1) / Inverted Cyan Counter-Pendulum (Lap 2)
 const archGroup = new THREE.Group();
 const archPost = new THREE.Mesh(new THREE.BoxGeometry(0.45, 5.2, 0.45), stoneMat);
 archPost.position.set(-2.3, 2.6, 0);
@@ -423,30 +426,128 @@ pendRod.position.y = -1.2;
 const pendBob = new THREE.Mesh(new THREE.SphereGeometry(0.32, 24, 16), orangeGlow);
 pendBob.position.y = -2.4;
 pendulumPivot.add(pendRod, pendBob);
-archGroup.add(archPost, archBeam, pendulumPivot);
+
+// Underside counterpart (Lap 2): inverted cyan pendulum & mirror bracket beneath the deck
+const underPendPivot = new THREE.Group();
+underPendPivot.position.set(0.6, -0.35, 0);
+const underPendRod = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 3.1, 8), darkMonolithMat);
+underPendRod.position.y = -1.55;
+const underPendBob = new THREE.Mesh(new THREE.OctahedronGeometry(0.38, 0), tealGlow);
+underPendBob.position.y = -3.1;
+underPendPivot.add(underPendRod, underPendBob);
+archGroup.add(archPost, archBeam, pendulumPivot, underPendPivot);
 placeOnMobius(archGroup, Math.PI * 0.25, 0);
 
-// 2. Dark 2001 Monolith + Orbiting Teal Ring (u = PI * 0.75, right side)
+// 2. Dark 2001 Monolith (Lap 1: closed opaque slab) -> Open Glowing Clockwork Core (Lap 2 underside)
 const monoGroup = new THREE.Group();
 const monoSlab = new THREE.Mesh(new THREE.BoxGeometry(0.38, 4.2, 1.5), darkMonolithMat);
 monoSlab.position.set(2.3, 2.1, 0);
 const monoRing = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.04, 12, 48), tealGlow);
 monoRing.position.set(2.3, 2.4, 0);
-monoGroup.add(monoSlab, monoRing);
+
+// Underside counterpart (Lap 2): hollow obsidian frame with spinning nested amber & cyan clockwork
+const clockFrameL = new THREE.Mesh(new THREE.BoxGeometry(0.34, 4.2, 0.18), darkMonolithMat);
+clockFrameL.position.set(2.3, -2.3, -0.72);
+const clockFrameR = new THREE.Mesh(new THREE.BoxGeometry(0.34, 4.2, 0.18), darkMonolithMat);
+clockFrameR.position.set(2.3, -2.3, 0.72);
+const clockFrameCap = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.2, 1.62), darkMonolithMat);
+clockFrameCap.position.set(2.3, -4.35, 0);
+const clockOuter = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.045, 10, 40), orangeGlow);
+clockOuter.position.set(2.3, -2.25, 0);
+const clockInner = new THREE.Mesh(new THREE.TorusGeometry(0.58, 0.04, 10, 32), tealGlow);
+clockInner.position.set(2.3, -2.25, 0);
+const clockCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), orangeGlow);
+clockCore.position.set(2.3, -2.25, 0);
+monoGroup.add(monoSlab, monoRing, clockFrameL, clockFrameR, clockFrameCap, clockOuter, clockInner, clockCore);
 placeOnMobius(monoGroup, Math.PI * 0.75, 0);
 
-// 3. Miniature Escher Stairway to Nowhere (echoing Well of Gravities, u = PI * 1.25, left side)
+// 3. Two-Sided Escher Stairway (Orange ball on top, Teal ball on stepped underbelly)
+//    + Vertical ON <-> NO Glass Ambigram Plaque (amber "ON" on Lap 1, cyan "NO" on Lap 2!)
 const stairGroup = new THREE.Group();
 for (let s = 0; s < 8; s++) {
-  const step = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.35, 0.45), stoneMat);
-  step.position.set(-2.2, 0.175 + s * 0.35, -s * 0.42);
+  const step = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.7, 0.45), stoneMat);
+  step.position.set(-2.2, 0.35 + s * 0.35, -s * 0.42);
   stairGroup.add(step);
 }
-const stairBall = new THREE.Mesh(new THREE.SphereGeometry(0.2, 20, 14), orangeGlow);
-stairGroup.add(stairBall);
+const stairBallTop = new THREE.Mesh(new THREE.SphereGeometry(0.2, 20, 14), orangeGlow);
+const stairBallUnder = new THREE.Mesh(new THREE.SphereGeometry(0.2, 20, 14), tealGlow);
+stairGroup.add(stairBallTop, stairBallUnder);
+
+// Vertical ON <-> NO glass plaque: exact 180-degree geometric capitals ("ON" -> "NO")
+// whose glow shifts from warm amber (when viewed from Lap 1) to electric cyan (from Lap 2)!
+function makeOnNoTexture() {
+  const c = document.createElement("canvas");
+  c.width = 512;
+  c.height = 256;
+  const ctx = c.getContext("2d");
+  ctx.clearRect(0, 0, 512, 256);
+  // Crisp architectural glass border
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.45)";
+  ctx.lineWidth = 6;
+  ctx.strokeRect(10, 10, 492, 236);
+  // Strictly 180-degree symmetric geometric "O" and "N"
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 22;
+  ctx.lineCap = "square";
+  ctx.lineJoin = "miter";
+  // "O" centered at x = 152, y = 128
+  ctx.beginPath();
+  ctx.roundRect(96, 52, 112, 152, 56);
+  ctx.stroke();
+  // "N" centered at x = 360, y = 128 (exact point symmetry around center!)
+  ctx.beginPath();
+  ctx.moveTo(304, 204);
+  ctx.lineTo(304, 52);
+  ctx.lineTo(416, 204);
+  ctx.lineTo(416, 52);
+  ctx.stroke();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+const onNoTex = makeOnNoTexture();
+const onNoMat = new THREE.ShaderMaterial({
+  transparent: true,
+  side: THREE.DoubleSide,
+  depthWrite: false,
+  uniforms: {
+    uMap: { value: onNoTex },
+    uSide: { value: 0 }, // 0 = Lap 1 amber ("ON"), 1 = Lap 2 cyan ("NO")
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D uMap;
+    uniform float uSide;
+    varying vec2 vUv;
+    void main() {
+      vec4 t = texture2D(uMap, vUv);
+      vec3 cAmber = vec3(1.0, 0.56, 0.16);
+      vec3 cCyan = vec3(0.10, 0.92, 1.0);
+      vec3 col = mix(cAmber, cCyan, uSide);
+      // Subtle translucent frosted glass pane + bright glowing letter strokes
+      float glassAlpha = 0.16;
+      vec3 outCol = mix(col * 0.25, col * 1.4, t.a);
+      gl_FragColor = vec4(outCol, max(glassAlpha, t.a * 0.95));
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }
+  `,
+});
+const onNoFrame = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 1.25), onNoMat);
+onNoFrame.position.set(1.35, 0.0, 0); // centered vertically across the deck so it reads clearly from BOTH sides!
+// Thin dark-stone mounting stanchion on the right curb
+const onNoPost = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.2, 0.16), darkMonolithMat);
+onNoPost.position.set(2.68, 0.0, 0);
+stairGroup.add(onNoFrame, onNoPost);
 placeOnMobius(stairGroup, Math.PI * 1.25, 0);
 
-// 4. Asymmetric Twin Beacon Spire (u = PI * 1.75, right side)
+// 4. Asymmetric Beacon Spire (Lap 1: modest white spire) -> Luminous Cyan Geometric Roots (Lap 2 underside!)
 const beaconGroup = new THREE.Group();
 const spire = new THREE.Mesh(new THREE.BoxGeometry(0.32, 4.8, 0.32), stoneMat);
 spire.position.set(2.35, 2.4, 0);
@@ -454,7 +555,29 @@ const arm = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.18, 0.18), stoneMat);
 arm.position.set(1.7, 4.5, 0);
 const lamp = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), tealGlow);
 lamp.position.set(1.0, 4.15, 0);
-beaconGroup.add(spire, arm, lamp);
+
+// Underside counterpart (Lap 2): blooming geometric cyan crystal/root network beneath the deck
+const rootHub = new THREE.Group();
+rootHub.position.set(2.35, -0.35, 0);
+const rootMat = new THREE.MeshBasicMaterial({ color: 0x18e0f0, transparent: true, opacity: 0.82 });
+const branches = [
+  [0, -1.6, 0, 0.14, 3.2, 0, 0],
+  [-0.9, -1.3, 0.5, 0.08, 2.8, 0.32, 0.55],
+  [-1.6, -1.9, -0.4, 0.07, 3.4, -0.25, 0.72],
+  [-0.5, -2.4, -0.9, 0.07, 2.9, -0.45, 0.25],
+  [0.3, -2.1, 0.8, 0.06, 2.5, 0.38, -0.22],
+  [-2.2, -1.1, 0.2, 0.06, 2.4, 0.15, 1.05],
+];
+for (const [bx, by, bz, r, len, rx, rz] of branches) {
+  const b = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.35, r, len, 6), rootMat);
+  b.position.set(bx, by, bz);
+  b.rotation.set(rx, 0, rz);
+  rootHub.add(b);
+  const tip = new THREE.Mesh(new THREE.OctahedronGeometry(r * 1.9, 0), tealGlow);
+  tip.position.set(bx * 1.45, by - len * 0.42, bz * 1.45);
+  rootHub.add(tip);
+}
+beaconGroup.add(spire, arm, lamp, rootHub);
 placeOnMobius(beaconGroup, Math.PI * 1.75, 0);
 
 // ---------- Companion Rolling Sphere ----------
@@ -998,15 +1121,30 @@ renderer.setAnimationLoop(() => {
   skyMat.uniforms.uTime.value = elapsed;
   seaMat.uniforms.uTime.value = elapsed;
 
-  // Animate landmarks & companion ball
+  // Animate dual-sided landmarks & companion ball
   pendulumPivot.rotation.z = Math.sin(elapsed * 1.6) * 0.55;
+  underPendPivot.rotation.z = -Math.sin(elapsed * 1.6) * 0.55;
   monoRing.rotation.x = elapsed * 0.55;
   monoRing.rotation.y = elapsed * 0.35;
+  clockOuter.rotation.x = elapsed * 0.65;
+  clockOuter.rotation.z = elapsed * 0.4;
+  clockInner.rotation.y = -elapsed * 0.95;
+  clockCore.rotation.y = elapsed * 1.4;
   lamp.rotation.y = elapsed * 0.9;
+  rootHub.rotation.y = Math.sin(elapsed * 0.35) * 0.06;
+
+  // Two-sided Escher staircase balls: orange bounces down the top, teal bounces up the underside!
   const sPhase = (elapsed * 0.7) % 1;
   const sIdx = sPhase * 7;
   const sHop = Math.abs(Math.sin(sIdx * Math.PI));
-  stairBall.position.set(-2.2, 0.55 + sIdx * 0.35 + sHop * 0.25, -sIdx * 0.42);
+  stairBallTop.position.set(-2.2, 0.9 + sIdx * 0.35 + sHop * 0.24, -sIdx * 0.42);
+  const sIdx2 = (1 - sPhase) * 7;
+  const sHop2 = Math.abs(Math.sin(sIdx2 * Math.PI));
+  stairBallUnder.position.set(-2.2, -0.22 + sIdx2 * 0.35 - sHop2 * 0.24, -sIdx2 * 0.42);
+
+  // Smoothly shift the ON <-> NO plaque color between Lap 1 amber and Lap 2 cyan
+  const targetSide = state.u < TWO_PI ? 0 : 1;
+  onNoMat.uniforms.uSide.value += (targetSide - onNoMat.uniforms.uSide.value) * (1 - Math.exp(-4 * dt));
 
   const compU = (elapsed * 0.22 + 0.6) % FOUR_PI;
   const compFr = mobiusFrame(compU, 0.9);
