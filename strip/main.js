@@ -446,15 +446,14 @@ function makeFootprintTexture(isGhost) {
     ctx.lineWidth = 3;
   }
 
-  // Stylized geometric forefoot sole (slightly asymmetric arch)
+  // Stylized geometric forefoot sole (clean architectural shape)
   ctx.beginPath();
-  ctx.moveTo(42, 24);
-  ctx.quadraticCurveTo(64, 12, 86, 28);
-  ctx.quadraticCurveTo(100, 62, 92, 114);
-  ctx.quadraticCurveTo(86, 140, 74, 148);
-  ctx.lineTo(44, 146);
-  ctx.quadraticCurveTo(32, 122, 34, 72);
-  ctx.quadraticCurveTo(34, 38, 42, 24);
+  ctx.moveTo(40, 26);
+  ctx.quadraticCurveTo(64, 12, 88, 26);
+  ctx.quadraticCurveTo(98, 62, 90, 118);
+  ctx.quadraticCurveTo(84, 144, 64, 146);
+  ctx.quadraticCurveTo(44, 144, 38, 118);
+  ctx.quadraticCurveTo(30, 62, 40, 26);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
@@ -507,8 +506,8 @@ function dropFootprint(u, v) {
   const posFront = fr.pos.clone().addScaledVector(fr.normal, 0.04);
   const posGhost = fr.pos.clone().addScaledVector(fr.normal, 0.015);
   _printQ.copy(basisQuaternion(fr.right, fr.normal, fr.forward)).multiply(_flatRot);
-  // Mirror left vs right geometric sole cleanly
-  _printS.set(isLeft ? 1 : -1, 1, 1);
+  // Keep scale strictly positive so FrontSide/BackSide triangle winding never inverts!
+  _printS.set(1, 1, 1);
 
   _printM4.compose(posFront, _printQ, _printS);
   printFrontMesh.setMatrixAt(printHead, _printM4);
