@@ -66,10 +66,10 @@
 </head>
 <body class="idle">
 <div id="status">Building the strip…</div>
-<div id="lap-badge">Walk · Look down through the glass floor</div>
+<div id="lap-badge">WASD to walk · Drag to look · Space auto-walk</div>
 <div class="hud" id="hud">
   <button id="mode" aria-pressed="false" title="Step off the strip into Zero-G float (Tab)">Walk</button>
-  <button id="auto" aria-pressed="true" title="Auto-walk forward along the strip (Space)">Auto</button>
+  <button id="auto" aria-pressed="false" title="Auto-walk forward along the strip (Space)">Auto</button>
   <button id="reset" title="Return to start (R)">Reset</button>
   <span id="vrslot"></span>
 </div>
@@ -81,6 +81,6 @@
   addEventListener("error", (e) => showErr(e.message || "script error"));
   addEventListener("unhandledrejection", (e) => showErr(e.reason?.message || String(e.reason)));
 </script>
-<script type="module" src="main.js?v=1"></script>
+<script type="module" src="main.js?v=2"></script>
 </body>
 </html>

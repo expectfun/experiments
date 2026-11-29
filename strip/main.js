@@ -1,19 +1,21 @@
 // Walkable Möbius Strip — first-person 3D / WebXR non-orientable architecture.
 //
-// Sibling piece to Well of Gravities: crisp 2001-white stone, translucent frosted
-// glass center walkway (so you see the "underside" directly beneath your shoes),
-// orange & teal accents, glowing footprints left as you walk, and an open twilight
-// horizon so you physically watch the sky and sun roll 180 degrees over one lap.
+// Sibling piece to Well of Gravities: crisp 2001-white stone curbs, frosted glass
+// center deck with architectural ribs, orange & teal accents, two-sided stylized
+// footprints (warm amber on the side you walked, cool frosted cyan ghost when seen
+// from underneath through the glass), and an unmistakable twilight sky + starry
+// zenith above a shimmering geometric sine-wave sea below so you physically watch
+// sky and ocean roll 180 degrees around you over one lap.
 import * as THREE from "./vendor/three.module.js";
 import { VRButton } from "./vendor/VRButton.js";
 
 const R = 32.0;          // wide, VR-comfortable radius (~1 deg roll per metre)
 const W = 6.4;           // total strip width
 const GLASS_W = 3.6;     // frosted translucent glass center width
-const CURB_W = (W - GLASS_W) / 2;
 const EYE_H = 1.65;
 const TWO_PI = Math.PI * 2;
 const FOUR_PI = Math.PI * 4;
+const SUN_DIR = new THREE.Vector3(0.72, 0.24, -0.65).normalize();
 
 const statusEl = document.getElementById("status");
 const badgeEl = document.getElementById("lap-badge");
@@ -24,23 +26,24 @@ const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.AgXToneMapping;
-renderer.toneMappingExposure = 0.92;
+renderer.toneMappingExposure = 0.94;
 renderer.xr.enabled = true;
 renderer.xr.setReferenceSpaceType("local");
 document.body.prepend(renderer.domElement);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(64, innerWidth / innerHeight, 0.05, 600);
+const camera = new THREE.PerspectiveCamera(64, innerWidth / innerHeight, 0.05, 800);
 const rig = new THREE.Group();
 rig.add(camera);
 scene.add(rig);
 
-// ---------- Open Twilight Sky Dome (unmistakable horizon + warm sun + deep nadir) ----------
+// ---------- Open Twilight Sky Dome (stars + stylized clouds + warm amber sun above; deep abyss below) ----------
 const skyMat = new THREE.ShaderMaterial({
   side: THREE.BackSide,
   depthWrite: false,
   uniforms: {
-    sunDir: { value: new THREE.Vector3(0.75, 0.22, -0.62).normalize() },
+    sunDir: { value: SUN_DIR.clone() },
+    uTime: { value: 0 },
   },
   vertexShader: /* glsl */ `
     varying vec3 vDir;
@@ -51,27 +54,60 @@ const skyMat = new THREE.ShaderMaterial({
   `,
   fragmentShader: /* glsl */ `
     uniform vec3 sunDir;
+    uniform float uTime;
     varying vec3 vDir;
+
+    float hash(vec2 p) {
+      return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+    }
+
     void main() {
       vec3 d = normalize(vDir);
       float y = d.y;
-      // Distinct upper sky (deep teal-blue) vs lower abyss (dark obsidian-teal)
-      // separated by a luminous horizon band so a 180-degree roll is unmistakable!
-      vec3 zenith = vec3(0.015, 0.065, 0.11);
-      vec3 horizon = vec3(0.11, 0.34, 0.40);
-      vec3 nadir = vec3(0.004, 0.016, 0.022);
-      vec3 col = y >= 0.0
-        ? mix(horizon, zenith, pow(clamp(y, 0.0, 1.0), 0.55))
-        : mix(horizon * 0.65, nadir, pow(clamp(-y, 0.0, 1.0), 0.42));
 
-      // Crisp thin horizon line
-      float hLine = exp(-abs(y) * 55.0);
-      col += vec3(0.32, 0.68, 0.72) * hLine * 0.45;
+      // Sky (above horizon): deep twilight blue-indigo zenith -> luminous pale teal-apricot horizon
+      vec3 zenith = vec3(0.015, 0.055, 0.125);
+      vec3 midSky = vec3(0.06, 0.21, 0.30);
+      vec3 horizon = vec3(0.24, 0.44, 0.46);
+      vec3 seaDeep = vec3(0.005, 0.025, 0.036);
 
-      // Warm amber-orange sun glow above the horizon (echoing Well of Gravities)
+      vec3 col;
+      if (y >= 0.0) {
+        col = mix(horizon, midSky, smoothstep(0.0, 0.22, y));
+        col = mix(col, zenith, smoothstep(0.18, 0.85, y));
+
+        // Subtle geometric high-altitude cloud bands (only in the sky!)
+        float az = atan(d.z, d.x);
+        float band1 = sin(az * 3.0 + uTime * 0.03) * 0.03 + 0.13;
+        float band2 = cos(az * 5.0 - uTime * 0.02) * 0.025 + 0.24;
+        float c1 = exp(-pow((y - band1) / 0.022, 2.0)) * (0.5 + 0.5 * sin(az * 4.0 + 1.2));
+        float c2 = exp(-pow((y - band2) / 0.016, 2.0)) * (0.5 + 0.5 * cos(az * 6.0 - 0.5));
+        col += vec3(0.55, 0.72, 0.74) * (c1 * 0.16 + c2 * 0.10);
+
+        // Crisp minimalist starfield in the upper twilight sky
+        vec2 starUv = vec2(az * 26.0, y * 42.0);
+        vec2 cell = floor(starUv);
+        vec2 f = fract(starUv) - 0.5;
+        float h = hash(cell);
+        if (h > 0.965 && y > 0.14) {
+          float dist = length(f);
+          float star = smoothstep(0.16, 0.02, dist) * smoothstep(0.14, 0.45, y);
+          float twinkle = 0.75 + 0.25 * sin(uTime * 1.8 + h * 90.0);
+          col += vec3(0.85, 0.96, 1.0) * star * twinkle * 0.9;
+        }
+      } else {
+        col = mix(horizon * 0.55, seaDeep, pow(clamp(-y, 0.0, 1.0), 0.35));
+      }
+
+      // Warm amber sun & atmospheric glow above the horizon
       float sunDot = max(0.0, dot(d, sunDir));
-      col += vec3(1.0, 0.46, 0.14) * pow(sunDot, 12.0) * 0.55;
-      col += vec3(1.0, 0.82, 0.55) * smoothstep(0.9965, 0.9992, sunDot) * 2.2;
+      float horizonWarm = exp(-abs(y) * 9.0) * pow(max(0.0, dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(sunDir.x, 0.0, sunDir.z)))), 3.0);
+      col += vec3(1.0, 0.48, 0.16) * horizonWarm * 0.38;
+      col += vec3(1.0, 0.52, 0.18) * pow(sunDot, 14.0) * 0.6;
+      col += vec3(1.0, 0.86, 0.62) * smoothstep(0.9968, 0.9992, sunDot) * 2.5;
+
+      // Clean thin horizon line
+      col += vec3(0.45, 0.78, 0.80) * exp(-abs(y) * 65.0) * 0.35;
 
       gl_FragColor = vec4(col, 1.0);
       #include <tonemapping_fragment>
@@ -79,40 +115,101 @@ const skyMat = new THREE.ShaderMaterial({
     }
   `,
 });
-const skyDome = new THREE.Mesh(new THREE.SphereGeometry(380, 48, 32), skyMat);
-rig.add(skyDome); // infinite sky follows viewer position (stays world-oriented via inverse rig rotation? Wait: attach to scene!)
-rig.remove(skyDome);
+const skyDome = new THREE.Mesh(new THREE.SphereGeometry(520, 48, 32), skyMat);
 scene.add(skyDome);
 
-// Lighting matching the twilight sky + warm sun
-scene.add(new THREE.HemisphereLight(0x88d8e0, 0x0b2028, 0.85));
-const sunLight = new THREE.DirectionalLight(0xffcf96, 1.8);
-sunLight.position.set(75, 22, -62);
+// ---------- Geometric Sine-Wave Sea (far below the strip, unmistakable vs sky!) ----------
+const seaGeo = new THREE.PlaneGeometry(760, 760, 140, 140);
+seaGeo.rotateX(-Math.PI / 2);
+const seaMat = new THREE.ShaderMaterial({
+  transparent: true,
+  uniforms: {
+    uTime: { value: 0 },
+    sunDir: { value: SUN_DIR.clone() },
+  },
+  vertexShader: /* glsl */ `
+    uniform float uTime;
+    varying vec3 vWorldPos;
+    varying float vWave;
+    void main() {
+      vec3 p = position;
+      // Layered geometric sine waves (stylized architectural ocean)
+      float w1 = sin(p.x * 0.085 + p.z * 0.04 + uTime * 0.85) * 1.45;
+      float w2 = sin(p.z * 0.11 - p.x * 0.055 + uTime * 0.62) * 1.05;
+      float w3 = cos((p.x + p.z) * 0.045 - uTime * 0.45) * 0.9;
+      p.y += w1 + w2 + w3;
+      vWave = (w1 + w2 + w3) / 3.4;
+      vec4 wp = modelMatrix * vec4(p, 1.0);
+      vWorldPos = wp.xyz;
+      gl_Position = projectionMatrix * viewMatrix * wp;
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform vec3 sunDir;
+    uniform float uTime;
+    varying vec3 vWorldPos;
+    varying float vWave;
+    void main() {
+      // Compute crisp geometric facet normal via screen-space derivatives
+      vec3 N = normalize(cross(dFdx(vWorldPos), dFdy(vWorldPos)));
+      vec3 V = normalize(cameraPosition - vWorldPos);
+      float dist = length(vWorldPos.xz);
+      float horizonFade = smoothstep(340.0, 120.0, dist);
+
+      // Deep Prussian-teal troughs -> luminous cyan-teal crests
+      vec3 trough = vec3(0.008, 0.042, 0.062);
+      vec3 crest = vec3(0.04, 0.24, 0.30);
+      vec3 col = mix(trough, crest, smoothstep(-0.7, 0.85, vWave));
+
+      // Subtle crisp geometric wave-grid contour lines on crests
+      float gridX = abs(fract(vWorldPos.x * 0.065) - 0.5);
+      float gridZ = abs(fract(vWorldPos.z * 0.065) - 0.5);
+      float line = smoothstep(0.47, 0.5, max(gridX, gridZ));
+      col += vec3(0.10, 0.46, 0.52) * line * 0.22 * smoothstep(-0.2, 0.8, vWave);
+
+      // Shimmering amber sun-path reflection across the geometric waves
+      vec3 H = normalize(sunDir + V);
+      float spec = pow(max(0.0, dot(N, H)), 32.0);
+      col += vec3(1.0, 0.58, 0.22) * spec * 1.35;
+
+      // Sky Fresnel glint
+      float fres = pow(1.0 - max(0.0, dot(N, V)), 3.0);
+      col += vec3(0.14, 0.42, 0.48) * fres * 0.45;
+
+      gl_FragColor = vec4(col, horizonFade * 0.96);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }
+  `,
+});
+const seaMesh = new THREE.Mesh(seaGeo, seaMat);
+seaMesh.position.y = -48;
+scene.add(seaMesh);
+
+// Lighting matching the twilight sky + warm sun + cyan sea bounce
+scene.add(new THREE.HemisphereLight(0x9ae2e8, 0x0a2834, 0.9));
+const sunLight = new THREE.DirectionalLight(0xffcf96, 1.9);
+sunLight.position.copy(SUN_DIR).multiplyScalar(120);
 scene.add(sunLight);
-const fillLight = new THREE.DirectionalLight(0x55d8e8, 0.7);
-fillLight.position.set(-50, -35, 40);
-scene.add(fillLight);
+const seaBounce = new THREE.DirectionalLight(0x38cde0, 0.75);
+seaBounce.position.set(-40, -60, 35);
+scene.add(seaBounce);
 
 // ---------- Exact Parametric Möbius Strip Math ----------
-// u in [0, 4*PI): 0..2*PI is lap 1, 2*PI..4*PI is lap 2 (the inverted side).
-// At (u + 2*PI, v) we arrive at the exact same physical point as (u, -v),
-// with exact opposite surface normal -N(u, -v).
 function mobiusPoint(u, v, out = new THREE.Vector3()) {
   const h = u * 0.5;
   const r = R + v * Math.cos(h);
   return out.set(r * Math.cos(u), v * Math.sin(h), r * Math.sin(u));
 }
 
-const _p0 = new THREE.Vector3();
 const _pu = new THREE.Vector3();
 const _pv = new THREE.Vector3();
 function mobiusFrame(u, v) {
   const eps = 1e-4;
   const pos = mobiusPoint(u, v, new THREE.Vector3());
-  mobiusPoint(u + eps, v, _pu).sub(pos).normalize();        // forward tangent T
-  mobiusPoint(u, v + eps, _pv).sub(pos).normalize();        // right-side vector B
-  const normal = new THREE.Vector3().crossVectors(_pv, _pu).normalize(); // surface up N
-  // Re-orthogonalize B = T x N so (B, N, -T) is a clean right-handed basis
+  mobiusPoint(u + eps, v, _pu).sub(pos).normalize();
+  mobiusPoint(u, v + eps, _pv).sub(pos).normalize();
+  const normal = new THREE.Vector3().crossVectors(_pv, _pu).normalize();
   const right = new THREE.Vector3().crossVectors(_pu, normal).normalize();
   return { pos, forward: _pu.clone(), right, normal };
 }
@@ -124,8 +221,6 @@ function basisQuaternion(right, up, forward) {
 
 // ---------- Build the Architectural Möbius Strip Mesh ----------
 function buildRibbonGeo(uSegs, vMin, vMax, vSegs, thick = 0) {
-  // Parametric ribbon over u in [0, 2*PI] (covers the full single-sided physical surface!).
-  // For solid curbs (thick > 0), extrude +/- thick/2 along the surface normal.
   const pos = [];
   const uvs = [];
   const idx = [];
@@ -151,7 +246,6 @@ function buildRibbonGeo(uSegs, vMin, vMax, vSegs, thick = 0) {
       }
     }
   } else {
-    // 4-sided rectangular tube swept along u in [0, 2*PI]
     const ring = [
       [vMin, thick / 2],
       [vMax, thick / 2],
@@ -189,7 +283,7 @@ function buildRibbonGeo(uSegs, vMin, vMax, vSegs, thick = 0) {
 
 const stoneMat = new THREE.MeshStandardMaterial({
   color: 0xdce4e6,
-  roughness: 0.45,
+  roughness: 0.44,
   metalness: 0.08,
 });
 
@@ -198,22 +292,33 @@ const leftCurb = new THREE.Mesh(buildRibbonGeo(220, -W / 2, -GLASS_W / 2, 1, 0.3
 const rightCurb = new THREE.Mesh(buildRibbonGeo(220, GLASS_W / 2, W / 2, 1, 0.34), stoneMat);
 scene.add(leftCurb, rightCurb);
 
-// Frosted translucent glass center deck with subtle glowing architectural grid
+// Subtle transverse structural bridge ribs across the glass deck (gives great walking scale)
+const ribGeo = new THREE.BoxGeometry(GLASS_W + 0.1, 0.06, 0.09);
+const RIB_COUNT = 64;
+const ribMesh = new THREE.InstancedMesh(ribGeo, stoneMat, RIB_COUNT);
+{
+  const m4 = new THREE.Matrix4();
+  const s = new THREE.Vector3(1, 1, 1);
+  for (let i = 0; i < RIB_COUNT; i++) {
+    const u = (i / RIB_COUNT) * TWO_PI;
+    const fr = mobiusFrame(u, 0);
+    m4.compose(fr.pos, basisQuaternion(fr.right, fr.normal, fr.forward), s);
+    ribMesh.setMatrixAt(i, m4);
+  }
+  ribMesh.instanceMatrix.needsUpdate = true;
+}
+scene.add(ribMesh);
+
+// Frosted translucent glass center deck
 const glassCanvas = document.createElement("canvas");
 glassCanvas.width = 256;
 glassCanvas.height = 256;
 const gctx = glassCanvas.getContext("2d");
-gctx.fillStyle = "rgba(180, 232, 238, 0.22)";
+gctx.fillStyle = "rgba(180, 232, 238, 0.18)";
 gctx.fillRect(0, 0, 256, 256);
-gctx.strokeStyle = "rgba(215, 248, 250, 0.55)";
-gctx.lineWidth = 4;
+gctx.strokeStyle = "rgba(215, 248, 250, 0.45)";
+gctx.lineWidth = 3;
 gctx.strokeRect(2, 2, 252, 252);
-gctx.strokeStyle = "rgba(215, 248, 250, 0.22)";
-gctx.lineWidth = 2;
-gctx.beginPath();
-gctx.moveTo(128, 0); gctx.lineTo(128, 256);
-gctx.moveTo(0, 128); gctx.lineTo(256, 128);
-gctx.stroke();
 const glassTex = new THREE.CanvasTexture(glassCanvas);
 glassTex.wrapS = glassTex.wrapT = THREE.RepeatWrapping;
 glassTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
@@ -224,7 +329,7 @@ const glassDeck = new THREE.Mesh(
     map: glassTex,
     color: 0xc8f2f5,
     transparent: true,
-    opacity: 0.38,
+    opacity: 0.32,
     roughness: 0.18,
     metalness: 0.1,
     side: THREE.DoubleSide,
@@ -233,9 +338,7 @@ const glassDeck = new THREE.Mesh(
 );
 scene.add(glassDeck);
 
-// Continuous glowing edge rail along the single 4*PI boundary!
-// Smoothly transitions from warm orange (first half of the boundary) to electric teal
-// (second half), so after 1 lap the orange rail you had on your left is now teal on your right!
+// Continuous glowing edge rail along the single 4*PI boundary (smooth orange <-> teal)
 function buildBoundaryRail() {
   const segs = 320;
   const pts = [];
@@ -247,7 +350,6 @@ function buildBoundaryRail() {
     const u = (i / segs) * FOUR_PI;
     const fr = mobiusFrame(u, -W / 2 + 0.08);
     pts.push(fr.pos.clone().addScaledVector(fr.normal, 0.24));
-    // Smooth cosine blend between orange and teal around the 4*PI boundary
     const blend = 0.5 - 0.5 * Math.cos(u * 0.5);
     cTmp.copy(cOrange).lerp(cTeal, blend);
     cols.push(cTmp.r, cTmp.g, cTmp.b);
@@ -258,7 +360,7 @@ function buildBoundaryRail() {
 }
 scene.add(buildBoundaryRail());
 
-// ---------- 4 Asymmetric Architectural Landmarks (clearly upright vs upside-down!) ----------
+// ---------- 4 Asymmetric Architectural Landmarks ----------
 function placeOnMobius(obj, u, v, lift = 0.17) {
   const fr = mobiusFrame(u, v);
   obj.position.copy(fr.pos).addScaledVector(fr.normal, lift);
@@ -271,7 +373,7 @@ const orangeGlow = new THREE.MeshBasicMaterial({ color: 0xff6a10 });
 const tealGlow = new THREE.MeshBasicMaterial({ color: 0x14e8f5 });
 const darkMonolithMat = new THREE.MeshStandardMaterial({ color: 0x0a1c24, roughness: 0.2, metalness: 0.5 });
 
-// 1. Meridian Asymmetric L-Arch + Swinging Orange Pendulum (u = 0, left side)
+// 1. Meridian Asymmetric L-Arch + Swinging Orange Pendulum (u = 0.08, left side)
 const archGroup = new THREE.Group();
 const archPost = new THREE.Mesh(new THREE.BoxGeometry(0.45, 5.2, 0.45), stoneMat);
 archPost.position.set(-2.3, 2.6, 0);
@@ -287,7 +389,7 @@ pendulumPivot.add(pendRod, pendBob);
 archGroup.add(archPost, archBeam, pendulumPivot);
 placeOnMobius(archGroup, 0.08, 0);
 
-// 2. Dark 2001 Monolith + Orbiting Teal Rings (u = PI/2, right side)
+// 2. Dark 2001 Monolith + Orbiting Teal Ring (u = PI/2, right side)
 const monoGroup = new THREE.Group();
 const monoSlab = new THREE.Mesh(new THREE.BoxGeometry(0.38, 4.2, 1.5), darkMonolithMat);
 monoSlab.position.set(2.3, 2.1, 0);
@@ -318,54 +420,118 @@ lamp.position.set(1.0, 4.15, 0);
 beaconGroup.add(spire, arm, lamp);
 placeOnMobius(beaconGroup, Math.PI * 1.5, 0);
 
-// ---------- Companion Rolling Sphere (visibly rolls upside-down under the glass!) ----------
+// ---------- Companion Rolling Sphere ----------
 const companionBall = new THREE.Mesh(new THREE.SphereGeometry(0.28, 24, 16), orangeGlow);
 scene.add(companionBall);
 
-// ---------- Glowing Footprints Trail (the signature Möbius realization!) ----------
-const MAX_PRINTS = 140;
-const printGeo = new THREE.PlaneGeometry(0.24, 0.44);
-const printMat = new THREE.MeshBasicMaterial({
-  color: 0xff9a44,
+// ---------- Two-Sided Stylized Geometric Footprints ----------
+// Front face (the side you walked on): crisp warm amber geometric sole (forefoot + heel).
+// Back face (seen THROUGH the frosted glass from the inverted side): soft diffused cyan-teal
+// ghost sole, so you immediately tell your current-side steps apart from your other-side steps!
+function makeFootprintTexture(isGhost) {
+  const c = document.createElement("canvas");
+  c.width = 128;
+  c.height = 256;
+  const ctx = c.getContext("2d");
+  ctx.clearRect(0, 0, 128, 256);
+
+  if (isGhost) {
+    ctx.filter = "blur(5px)";
+    ctx.fillStyle = "rgba(38, 218, 232, 0.52)";
+    ctx.strokeStyle = "rgba(120, 242, 250, 0.45)";
+    ctx.lineWidth = 4;
+  } else {
+    ctx.fillStyle = "rgba(255, 162, 76, 0.92)";
+    ctx.strokeStyle = "rgba(255, 230, 190, 0.95)";
+    ctx.lineWidth = 3;
+  }
+
+  // Stylized geometric forefoot sole (slightly asymmetric arch)
+  ctx.beginPath();
+  ctx.moveTo(42, 24);
+  ctx.quadraticCurveTo(64, 12, 86, 28);
+  ctx.quadraticCurveTo(100, 62, 92, 114);
+  ctx.quadraticCurveTo(86, 140, 74, 148);
+  ctx.lineTo(44, 146);
+  ctx.quadraticCurveTo(32, 122, 34, 72);
+  ctx.quadraticCurveTo(34, 38, 42, 24);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Separated geometric heel pad
+  ctx.beginPath();
+  ctx.roundRect(40, 164, 48, 66, 22);
+  ctx.fill();
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+const MAX_PRINTS = 160;
+const printGeo = new THREE.PlaneGeometry(0.28, 0.56);
+// FrontSide = crisp warm amber on your side; BackSide = frosted cyan ghost seen through the glass!
+const printFrontMat = new THREE.MeshBasicMaterial({
+  map: makeFootprintTexture(false),
   transparent: true,
-  opacity: 0.72,
-  side: THREE.DoubleSide,
+  side: THREE.FrontSide,
+  depthWrite: false,
 });
-const printMesh = new THREE.InstancedMesh(printGeo, printMat, MAX_PRINTS);
-printMesh.count = 0;
-printMesh.frustumCulled = false;
-scene.add(printMesh);
+const printGhostMat = new THREE.MeshBasicMaterial({
+  map: makeFootprintTexture(true),
+  transparent: true,
+  side: THREE.BackSide,
+  depthWrite: false,
+});
+const printFrontMesh = new THREE.InstancedMesh(printGeo, printFrontMat, MAX_PRINTS);
+const printGhostMesh = new THREE.InstancedMesh(printGeo, printGhostMat, MAX_PRINTS);
+printFrontMesh.count = printGhostMesh.count = 0;
+printFrontMesh.frustumCulled = printGhostMesh.frustumCulled = false;
+scene.add(printFrontMesh, printGhostMesh);
 
 let printHead = 0;
 let printTotal = 0;
-let lastPrintU = 0;
+let lastPrintU = 0.25;
 let leftFoot = true;
 const _printM4 = new THREE.Matrix4();
 const _printQ = new THREE.Quaternion();
-const _printS = new THREE.Vector3(1, 1, 1);
+const _printS = new THREE.Vector3();
 const _flatRot = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
 
 function dropFootprint(u, v) {
-  const fr = mobiusFrame(u, v + (leftFoot ? -0.22 : 0.22));
+  const isLeft = leftFoot;
   leftFoot = !leftFoot;
-  const pos = fr.pos.clone().addScaledVector(fr.normal, 0.035);
+  const fr = mobiusFrame(u, v + (isLeft ? -0.24 : 0.24));
+  const posFront = fr.pos.clone().addScaledVector(fr.normal, 0.04);
+  const posGhost = fr.pos.clone().addScaledVector(fr.normal, 0.015);
   _printQ.copy(basisQuaternion(fr.right, fr.normal, fr.forward)).multiply(_flatRot);
-  _printM4.compose(pos, _printQ, _printS);
-  printMesh.setMatrixAt(printHead, _printM4);
+  // Mirror left vs right geometric sole cleanly
+  _printS.set(isLeft ? 1 : -1, 1, 1);
+
+  _printM4.compose(posFront, _printQ, _printS);
+  printFrontMesh.setMatrixAt(printHead, _printM4);
+
+  _printM4.compose(posGhost, _printQ, _printS);
+  printGhostMesh.setMatrixAt(printHead, _printM4);
+
   printHead = (printHead + 1) % MAX_PRINTS;
   printTotal = Math.min(MAX_PRINTS, printTotal + 1);
-  printMesh.count = printTotal;
-  printMesh.instanceMatrix.needsUpdate = true;
+  printFrontMesh.count = printGhostMesh.count = printTotal;
+  printFrontMesh.instanceMatrix.needsUpdate = true;
+  printGhostMesh.instanceMatrix.needsUpdate = true;
 }
 
-// ---------- Player State: Walk (on Möbius strip) vs Float (Zero-G off strip) ----------
+// ---------- Player State: Walk (manual by default!) vs Float ----------
 const state = {
-  mode: "walk", // "walk" | "float"
-  autoWalk: true,
+  mode: "walk",
+  autoWalk: false, // manual by default; click Auto or press Space to cruise
+  hasMoved: false,
   u: 0.25,
   v: 0.0,
   yaw: 0,
-  pitch: -0.06,
+  pitch: -0.08,
   floatPos: new THREE.Vector3(),
   floatVel: new THREE.Vector3(),
   floatQuat: new THREE.Quaternion(),
@@ -388,11 +554,11 @@ function setMode(next) {
   if (next === "float") {
     const fr = mobiusFrame(state.u, state.v);
     state.floatPos.copy(fr.pos).addScaledVector(fr.normal, EYE_H + 0.2);
-    state.floatVel.copy(fr.normal).multiplyScalar(3.5); // gentle lift off the ribbon
+    state.floatVel.copy(fr.normal).multiplyScalar(3.5);
     state.floatQuat.copy(camera.getWorldQuaternion(new THREE.Quaternion()));
   } else {
     state.yaw = 0;
-    state.pitch = -0.06;
+    state.pitch = -0.08;
   }
   state.mode = next;
   syncUI();
@@ -400,6 +566,7 @@ function setMode(next) {
 buttons.mode.onclick = () => setMode(state.mode === "walk" ? "float" : "walk");
 buttons.auto.onclick = () => {
   state.autoWalk = !state.autoWalk;
+  state.hasMoved = true;
   syncUI();
 };
 buttons.reset.onclick = () => {
@@ -407,10 +574,11 @@ buttons.reset.onclick = () => {
   state.u = 0.25;
   state.v = 0;
   state.yaw = 0;
-  state.pitch = -0.06;
-  state.autoWalk = true;
+  state.pitch = -0.08;
+  state.autoWalk = false;
+  state.hasMoved = false;
   printHead = printTotal = 0;
-  printMesh.count = 0;
+  printFrontMesh.count = printGhostMesh.count = 0;
   lastPrintU = state.u;
   syncUI();
 };
@@ -451,16 +619,17 @@ addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
   keys.add(k);
   if (e.key === "Tab") { setMode(state.mode === "walk" ? "float" : "walk"); e.preventDefault(); }
-  else if (e.key === " " && state.mode === "walk") { state.autoWalk = !state.autoWalk; syncUI(); e.preventDefault(); }
+  else if (e.key === " " && state.mode === "walk") { state.autoWalk = !state.autoWalk; state.hasMoved = true; syncUI(); e.preventDefault(); }
   else if (k === "r") { buttons.reset.click(); e.preventDefault(); }
   else if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright", " ", "shift"].includes(k)) {
+    state.hasMoved = true;
     e.preventDefault();
   }
 });
 addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
 addEventListener("blur", () => keys.clear());
 
-// Auto-hide HUD
+// Auto-hide HUD (stays visible briefly at start so user sees controls, then hides cleanly)
 let idleTimer;
 let hudHovered = false;
 const scheduleHide = () => {
@@ -489,14 +658,14 @@ let vrStartAt = 0;
 renderer.xr.addEventListener("sessionstart", () => {
   vrStartAt = performance.now();
   state.mode = "walk";
-  state.autoWalk = true;
+  state.autoWalk = false; // manual by default in VR too; right trigger toggles Auto
   syncUI();
 });
 for (let i = 0; i < 2; i++) {
   const ctrl = renderer.xr.getController(i);
   ctrl.addEventListener("select", () => {
     if (performance.now() - vrStartAt < 400) return;
-    if (state.mode === "walk") { state.autoWalk = !state.autoWalk; syncUI(); }
+    if (state.mode === "walk") { state.autoWalk = !state.autoWalk; state.hasMoved = true; syncUI(); }
   });
   rig.add(ctrl);
 }
@@ -522,6 +691,10 @@ renderer.setAnimationLoop(() => {
   const dt = Math.min(timer.getDelta(), 0.05);
   elapsed += dt;
   const inVR = renderer.xr.isPresenting;
+
+  // Update animated twilight sky & geometric sine-wave sea
+  skyMat.uniforms.uTime.value = elapsed;
+  seaMat.uniforms.uTime.value = elapsed;
 
   // Animate landmarks & companion ball
   pendulumPivot.rotation.z = Math.sin(elapsed * 1.6) * 0.55;
@@ -551,8 +724,8 @@ renderer.setAnimationLoop(() => {
         const ax = gp.axes.length >= 4 ? gp.axes[2] : gp.axes[0] || 0;
         const ay = gp.axes.length >= 4 ? gp.axes[3] : gp.axes[1] || 0;
         if (src.handedness === "left") {
-          if (Math.abs(ax) > 0.15) inRight += ax;
-          if (Math.abs(ay) > 0.15) inFwd -= ay;
+          if (Math.abs(ax) > 0.15) { inRight += ax; state.hasMoved = true; }
+          if (Math.abs(ay) > 0.15) { inFwd -= ay; state.hasMoved = true; }
           const grip = Boolean(gp.buttons[1]?.pressed || gp.buttons[4]?.pressed);
           if (performance.now() - vrStartAt > 400 && grip && !vrLeftGrip) {
             setMode(state.mode === "walk" ? "float" : "walk");
@@ -574,9 +747,9 @@ renderer.setAnimationLoop(() => {
     state.u = ((state.u + (forwardSpeed / R) * dt) % FOUR_PI + FOUR_PI) % FOUR_PI;
     state.v = THREE.MathUtils.clamp(state.v + strafeSpeed * dt, -W / 2 + 0.65, W / 2 - 0.65);
 
-    // Drop glowing footprints every ~1.5 metres along the strip
+    // Drop two-sided stylized footprints every ~1.4 metres along the strip
     const du = Math.abs(state.u - lastPrintU);
-    if (du > 1.5 / R && du < 1.0) {
+    if (du > 1.4 / R && du < 1.0) {
       dropFootprint(state.u, state.v);
       lastPrintU = state.u;
     } else if (du >= 1.0) {
@@ -597,13 +770,17 @@ renderer.setAnimationLoop(() => {
       camera.quaternion.copy(qYaw).multiply(qPitch);
     }
 
-    const lap = state.u < TWO_PI ? 1 : 2;
-    const deg = Math.round((state.u / FOUR_PI) * 360);
-    badgeEl.textContent = lap === 1
-      ? `Lap 1 / 2 · ${deg}° · Look down through the glass`
-      : `Lap 2 / 2 · ${deg}° · Inverted side (look under the glass!)`;
+    if (!state.hasMoved) {
+      badgeEl.textContent = "WASD to walk · Drag to look · Space auto-walk";
+    } else {
+      const lap = state.u < TWO_PI ? 1 : 2;
+      const deg = Math.round((state.u / FOUR_PI) * 360);
+      badgeEl.textContent = lap === 1
+        ? `Lap 1 / 2 · ${deg}° · Amber steps on your side`
+        : `Lap 2 / 2 · ${deg}° · Cyan ghost steps underneath the glass`;
+    }
   } else {
-    // Zero-G Float off the strip so you can admire the full Möbius ribbon & footprint trail
+    // Zero-G Float off the strip so you can admire the full Möbius ribbon, sky, sea & footprint trail
     camera.getWorldDirection(_fwd);
     _up.set(0, 1, 0).applyQuaternion(camera.getWorldQuaternion(qDeltaX));
     _right.crossVectors(_fwd, _up).normalize();
