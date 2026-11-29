@@ -16,7 +16,7 @@ import { VRButton } from "./vendor/VRButton.js";
 const WHITE = [0.85, 0.86, 0.86];
 const TEAL = [0.02, 0.3, 0.32];
 const FOG = [0.0, 0.025, 0.03];
-const STRIP = [0.85 * 6, 0.97 * 6, 1.0 * 6];
+const STRIP = [0.92 * 3.4, 0.96 * 3.4, 1.0 * 3.4];
 const BALL_ORANGE = [1.0 * 1.8, 0.25 * 1.8, 0.01 * 1.8];
 const BALL_TEAL = [0.04 * 1.8, 0.92 * 1.8, 1.0 * 1.8];
 const FADE_NEAR = 4;
@@ -30,11 +30,12 @@ const MODULES_MAX = 10;
 const statusEl = document.getElementById("status");
 const hud = document.getElementById("hud");
 
-const ASSET_V = "16";
+// Only bump ASSET_V when Blender geometry or lightmap is re-baked so browsers keep assets cached across JS edits.
+const ASSET_V = "1";
 const [meta, bin, lightmap] = await Promise.all([
   fetch(`assets/module.json?v=${ASSET_V}`).then((r) => r.json()),
   fetch(`assets/module.bin?v=${ASSET_V}`).then((r) => r.arrayBuffer()),
-  new THREE.TextureLoader().loadAsync(`assets/lightmap.png?v=${ASSET_V}`),
+  new THREE.TextureLoader().loadAsync(`assets/lightmap.jpg?v=${ASSET_V}`),
 ]);
 const H = meta.moduleHeight;
 const H4 = 4 * H; // 4-spiral helix repeats seamlessly every 4 modules (48 m)
@@ -209,10 +210,10 @@ const stripMaterialFor = (modK) =>
         }
         float spiral = mod(arm - modK + 4.0, 4.0);
         vec3 tint;
-        if (spiral < 0.5) tint = vec3(1.14, 1.02, 0.78);       // warm ivory helix
-        else if (spiral < 1.5) tint = vec3(1.16, 0.84, 0.96);  // dusty blush helix
-        else if (spiral < 2.5) tint = vec3(0.76, 0.98, 1.18);  // cool ice-slate helix
-        else tint = vec3(0.80, 1.14, 0.90);                    // pale sage helix
+        if (spiral < 0.5) tint = vec3(1.08, 0.96, 0.68);       // subtle warm ivory helix
+        else if (spiral < 1.5) tint = vec3(1.08, 0.74, 0.88);  // subtle dusty blush helix
+        else if (spiral < 2.5) tint = vec3(0.68, 0.94, 1.10);  // subtle cool ice-slate helix
+        else tint = vec3(0.74, 1.08, 0.84);                    // subtle pale sage helix
         gl_FragColor = vec4(mix(glow * tint, fogColor, fade()), 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
