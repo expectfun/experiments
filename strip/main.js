@@ -409,92 +409,150 @@ for (const zOff of [-0.22, 0.22]) {
 const START_GATE_U = 0.18;
 placeOnMobius(startGate, START_GATE_U, 0);
 
-// ---------- 4 Dual-Sided Asymmetric Landmarks (45, 135, 225, 315 deg) ----------
-// Each landmark looks like one thing on Lap 1, and reveals a hidden underside
-// counterpart (visible through the glass and hanging into Lap 2) when you return inverted!
+// ---------- 4 Dual-Sided Landmarks (Sealed on Lap 1, Open Through the Glass on Lap 2!) ----------
+// Each landmark sits directly on the frosted glass deck, completely enclosed on all
+// 4 sides + roof, and open ONLY on its bottom face — so Lap 1 has zero spoilers and
+// Lap 2 reveals a secret illuminated interior right beneath your feet!
 
-// 1. Asymmetric L-Arch + Swinging Orange Pendulum (Lap 1) / Inverted Cyan Counter-Pendulum (Lap 2)
+function makeHollowShell(w, h, d, wallT, outerMat, innerMat = outerMat) {
+  const g = new THREE.Group();
+  const halfW = w / 2, halfD = d / 2;
+  // Left & right walls
+  const sideGeo = new THREE.BoxGeometry(wallT, h, d);
+  const wL = new THREE.Mesh(sideGeo, outerMat); wL.position.set(-halfW + wallT / 2, h / 2, 0);
+  const wR = new THREE.Mesh(sideGeo, outerMat); wR.position.set(halfW - wallT / 2, h / 2, 0);
+  // Front & back walls
+  const fbGeo = new THREE.BoxGeometry(w - wallT * 2, h, wallT);
+  const wF = new THREE.Mesh(fbGeo, outerMat); wF.position.set(0, h / 2, halfD - wallT / 2);
+  const wB = new THREE.Mesh(fbGeo, outerMat); wB.position.set(0, h / 2, -halfD + wallT / 2);
+  // Sealed roof (bottom y = 0 is completely open to the glass floor!)
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(w, wallT, d), outerMat);
+  roof.position.set(0, h - wallT / 2, 0);
+  g.add(wL, wR, wF, wB, roof);
+  if (innerMat !== outerMat) {
+    // Subtle dark inner liner so interior lights pop cleanly
+    const inRoof = new THREE.Mesh(new THREE.PlaneGeometry(w - wallT * 2, d - wallT * 2), innerMat);
+    inRoof.rotation.x = Math.PI / 2;
+    inRoof.position.set(0, h - wallT - 0.01, 0);
+    g.add(inRoof);
+  }
+  return g;
+}
+
+const innerDarkMat = new THREE.MeshBasicMaterial({ color: 0x040d14, side: THREE.DoubleSide });
+
+// 1. 45° Asymmetric L-Arch + Swinging Orange Pendulum on a Sealed Stone Pedestal
+//    Lap 1: clean white arch & pendulum on a plain closed pedestal.
+//    Lap 2 (through the glass bottom): hidden glowing cyan escapement gears driving the pendulum!
 const archGroup = new THREE.Group();
-const archPost = new THREE.Mesh(new THREE.BoxGeometry(0.45, 5.2, 0.45), stoneMat);
-archPost.position.set(-2.3, 2.6, 0);
-const archBeam = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.4, 0.45), stoneMat);
-archBeam.position.set(-0.8, 5.0, 0);
+const pedShell = makeHollowShell(1.75, 1.15, 1.75, 0.14, stoneMat, innerDarkMat);
+pedShell.position.set(-0.6, 0, 0);
+const archPost = new THREE.Mesh(new THREE.BoxGeometry(0.42, 4.2, 0.42), stoneMat);
+archPost.position.set(-1.1, 3.2, 0);
+const archBeam = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.36, 0.42), stoneMat);
+archBeam.position.set(-0.0, 5.15, 0);
 const pendulumPivot = new THREE.Group();
-pendulumPivot.position.set(0.6, 4.8, 0);
-const pendRod = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.4, 8), stoneMat);
-pendRod.position.y = -1.2;
-const pendBob = new THREE.Mesh(new THREE.SphereGeometry(0.32, 24, 16), orangeGlow);
-pendBob.position.y = -2.4;
+pendulumPivot.position.set(0.95, 4.98, 0);
+const pendRod = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.3, 8), stoneMat);
+pendRod.position.y = -1.15;
+const pendBob = new THREE.Mesh(new THREE.SphereGeometry(0.3, 24, 16), orangeGlow);
+pendBob.position.y = -2.3;
 pendulumPivot.add(pendRod, pendBob);
 
-// Underside counterpart (Lap 2): inverted cyan pendulum & mirror bracket beneath the deck
-const underPendPivot = new THREE.Group();
-underPendPivot.position.set(0.6, -0.35, 0);
-const underPendRod = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 3.1, 8), darkMonolithMat);
-underPendRod.position.y = -1.55;
-const underPendBob = new THREE.Mesh(new THREE.OctahedronGeometry(0.38, 0), tealGlow);
-underPendBob.position.y = -3.1;
-underPendPivot.add(underPendRod, underPendBob);
-archGroup.add(archPost, archBeam, pendulumPivot, underPendPivot);
-placeOnMobius(archGroup, Math.PI * 0.25, 0);
+// Secret interior inside the pedestal (strictly inside y in [0.15..0.95], invisible on Lap 1!)
+const gearOuter = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.045, 8, 24), tealGlow);
+gearOuter.rotation.x = Math.PI / 2;
+gearOuter.position.set(-0.6, 0.35, 0);
+const gearInner = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.04, 8, 16), orangeGlow);
+gearInner.rotation.x = Math.PI / 2;
+gearInner.position.set(-0.6, 0.62, 0);
+const gearCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), tealGlow);
+gearCore.position.set(-0.6, 0.78, 0);
+archGroup.add(pedShell, archPost, archBeam, pendulumPivot, gearOuter, gearInner, gearCore);
+placeOnMobius(archGroup, Math.PI * 0.25, 0, 0.01);
 
-// 2. Dark 2001 Monolith (Lap 1: closed opaque slab) -> Open Glowing Clockwork Core (Lap 2 underside)
+// 2. 135° The Hollow Black 2001 Monolith (placed right on the glass deck!)
+//    Lap 1: pure, silent, completely closed matte-black slab (no ring, zero spoilers).
+//    Lap 2 (through the glass bottom): hollow vertical chamber alive with blinking cyan/amber core lights!
 const monoGroup = new THREE.Group();
-const monoSlab = new THREE.Mesh(new THREE.BoxGeometry(0.38, 4.2, 1.5), darkMonolithMat);
-monoSlab.position.set(2.3, 2.1, 0);
-const monoRing = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.04, 12, 48), tealGlow);
-monoRing.position.set(2.3, 2.4, 0);
+const monoShell = makeHollowShell(1.35, 4.4, 2.2, 0.14, darkMonolithMat, innerDarkMat);
+monoShell.position.set(0.55, 0, 0);
+monoGroup.add(monoShell);
 
-// Underside counterpart (Lap 2): hollow obsidian frame with spinning nested amber & cyan clockwork
-const clockFrameL = new THREE.Mesh(new THREE.BoxGeometry(0.34, 4.2, 0.18), darkMonolithMat);
-clockFrameL.position.set(2.3, -2.3, -0.72);
-const clockFrameR = new THREE.Mesh(new THREE.BoxGeometry(0.34, 4.2, 0.18), darkMonolithMat);
-clockFrameR.position.set(2.3, -2.3, 0.72);
-const clockFrameCap = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.2, 1.62), darkMonolithMat);
-clockFrameCap.position.set(2.3, -4.35, 0);
-const clockOuter = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.045, 10, 40), orangeGlow);
-clockOuter.position.set(2.3, -2.25, 0);
-const clockInner = new THREE.Mesh(new THREE.TorusGeometry(0.58, 0.04, 10, 32), tealGlow);
-clockInner.position.set(2.3, -2.25, 0);
-const clockCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), orangeGlow);
-clockCore.position.set(2.3, -2.25, 0);
-monoGroup.add(monoSlab, monoRing, clockFrameL, clockFrameR, clockFrameCap, clockOuter, clockInner, clockCore);
-placeOnMobius(monoGroup, Math.PI * 0.75, 0);
+const monoBlinkLights = [];
+const blinkGeo = new THREE.BoxGeometry(0.12, 0.18, 0.12);
+for (let row = 0; row < 6; row++) {
+  for (let col = 0; col < 4; col++) {
+    const isCyan = (row + col) % 2 === 0;
+    const mat = new THREE.MeshBasicMaterial({ color: isCyan ? 0x14e8f5 : 0xff7a1a });
+    const led = new THREE.Mesh(blinkGeo, mat);
+    const lx = 0.55 + (col < 2 ? -0.44 : 0.44);
+    const lz = (col % 2 === 0 ? -0.55 : 0.55) + (row % 2 === 0 ? -0.15 : 0.15);
+    const ly = 0.55 + row * 0.62;
+    led.position.set(lx, ly, lz);
+    monoGroup.add(led);
+    monoBlinkLights.push({ mesh: led, mat, isCyan, phase: row * 1.3 + col * 2.1, speed: 1.5 + ((row * 3 + col) % 5) * 0.7 });
+  }
+}
+const monoCoreRing1 = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.03, 8, 28), tealGlow);
+monoCoreRing1.position.set(0.55, 1.8, 0);
+const monoCoreRing2 = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.025, 8, 24), orangeGlow);
+monoCoreRing2.position.set(0.55, 3.0, 0);
+monoGroup.add(monoCoreRing1, monoCoreRing2);
+placeOnMobius(monoGroup, Math.PI * 0.75, 0, 0.01);
 
-// 3. Two-Sided Escher Stairway (Orange ball on top, Teal ball on stepped underbelly)
-//    + Vertical ON <-> NO Glass Ambigram Plaque (amber "ON" on Lap 1, cyan "NO" on Lap 2!)
+// 3. 225° Enclosed Two-Sided Escher Stairway + Vertical ON <-> NO Glass Plaque
+//    Lap 1: solid-sided white stepped monument on the glass with an orange ball on top + amber "ON".
+//    Lap 2 (through the glass bottom): open hollow stepped underbelly with a teal ball bouncing inside + cyan "NO"!
 const stairGroup = new THREE.Group();
-for (let s = 0; s < 8; s++) {
-  const step = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.7, 0.45), stoneMat);
-  step.position.set(-2.2, 0.35 + s * 0.35, -s * 0.42);
+const STAIR_X = -0.65;
+const STAIR_W = 1.35;
+const STEP_N = 7;
+const STEP_H = 0.36;
+const STEP_D = 0.46;
+const STAIR_LEN = STEP_N * STEP_D;
+const STAIR_MAX_H = STEP_N * STEP_H;
+
+// 7 individual steps (each 0.52 m thick so the underbelly is a crisp stepped ceiling!)
+for (let s = 0; s < STEP_N; s++) {
+  const step = new THREE.Mesh(new THREE.BoxGeometry(STAIR_W - 0.16, 0.52, STEP_D + 0.02), stoneMat);
+  step.position.set(STAIR_X, 0.26 + s * STEP_H + 0.18, STAIR_LEN * 0.5 - (s + 0.5) * STEP_D);
   stairGroup.add(step);
 }
-const stairBallTop = new THREE.Mesh(new THREE.SphereGeometry(0.2, 20, 14), orangeGlow);
-const stairBallUnder = new THREE.Mesh(new THREE.SphereGeometry(0.2, 20, 14), tealGlow);
+// Solid triangular/stepped white side-walls & back wall enclosing the staircase down to y = 0 (hides underbelly on Lap 1!)
+for (const side of [-1, 1]) {
+  for (let s = 0; s < STEP_N; s++) {
+    const wallH = (s + 1) * STEP_H + 0.36;
+    const sw = new THREE.Mesh(new THREE.BoxGeometry(0.12, wallH, STEP_D + 0.02), stoneMat);
+    sw.position.set(STAIR_X + side * (STAIR_W / 2 - 0.06), wallH / 2, STAIR_LEN * 0.5 - (s + 0.5) * STEP_D);
+    stairGroup.add(sw);
+  }
+}
+const backWall = new THREE.Mesh(new THREE.BoxGeometry(STAIR_W, STAIR_MAX_H + 0.36, 0.14), stoneMat);
+backWall.position.set(STAIR_X, (STAIR_MAX_H + 0.36) / 2, -STAIR_LEN * 0.5 - 0.06);
+stairGroup.add(backWall);
+
+const stairBallTop = new THREE.Mesh(new THREE.SphereGeometry(0.18, 20, 14), orangeGlow);
+const stairBallUnder = new THREE.Mesh(new THREE.SphereGeometry(0.18, 20, 14), tealGlow);
 stairGroup.add(stairBallTop, stairBallUnder);
 
-// Vertical ON <-> NO glass plaque: exact 180-degree geometric capitals ("ON" -> "NO")
-// whose glow shifts from warm amber (when viewed from Lap 1) to electric cyan (from Lap 2)!
+// Vertical ON <-> NO glass plaque beside the stairs (amber "ON" on Lap 1, cyan "NO" on Lap 2!)
 function makeOnNoTexture() {
   const c = document.createElement("canvas");
   c.width = 512;
   c.height = 256;
   const ctx = c.getContext("2d");
   ctx.clearRect(0, 0, 512, 256);
-  // Crisp architectural glass border
   ctx.strokeStyle = "rgba(255, 255, 255, 0.45)";
   ctx.lineWidth = 6;
   ctx.strokeRect(10, 10, 492, 236);
-  // Strictly 180-degree symmetric geometric "O" and "N"
   ctx.strokeStyle = "#ffffff";
   ctx.lineWidth = 22;
   ctx.lineCap = "square";
   ctx.lineJoin = "miter";
-  // "O" centered at x = 152, y = 128
   ctx.beginPath();
   ctx.roundRect(96, 52, 112, 152, 56);
   ctx.stroke();
-  // "N" centered at x = 360, y = 128 (exact point symmetry around center!)
   ctx.beginPath();
   ctx.moveTo(304, 204);
   ctx.lineTo(304, 52);
@@ -512,7 +570,7 @@ const onNoMat = new THREE.ShaderMaterial({
   depthWrite: false,
   uniforms: {
     uMap: { value: onNoTex },
-    uSide: { value: 0 }, // 0 = Lap 1 amber ("ON"), 1 = Lap 2 cyan ("NO")
+    uSide: { value: 0 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -530,7 +588,6 @@ const onNoMat = new THREE.ShaderMaterial({
       vec3 cAmber = vec3(1.0, 0.56, 0.16);
       vec3 cCyan = vec3(0.10, 0.92, 1.0);
       vec3 col = mix(cAmber, cCyan, uSide);
-      // Subtle translucent frosted glass pane + bright glowing letter strokes
       float glassAlpha = 0.16;
       vec3 outCol = mix(col * 0.25, col * 1.4, t.a);
       gl_FragColor = vec4(outCol, max(glassAlpha, t.a * 0.95));
@@ -539,46 +596,39 @@ const onNoMat = new THREE.ShaderMaterial({
     }
   `,
 });
-const onNoFrame = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 1.25), onNoMat);
-onNoFrame.position.set(1.35, 0.0, 0); // centered vertically across the deck so it reads clearly from BOTH sides!
-// Thin dark-stone mounting stanchion on the right curb
-const onNoPost = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.2, 0.16), darkMonolithMat);
-onNoPost.position.set(2.68, 0.0, 0);
+const onNoFrame = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 1.1), onNoMat);
+onNoFrame.position.set(1.15, 1.1, 0);
+const onNoPost = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.7, 0.14), darkMonolithMat);
+onNoPost.position.set(2.32, 0.85, 0);
 stairGroup.add(onNoFrame, onNoPost);
-placeOnMobius(stairGroup, Math.PI * 1.25, 0);
+placeOnMobius(stairGroup, Math.PI * 1.25, 0, 0.01);
 
-// 4. Asymmetric Beacon Spire (Lap 1: modest white spire) -> Luminous Cyan Geometric Roots (Lap 2 underside!)
-const beaconGroup = new THREE.Group();
-const spire = new THREE.Mesh(new THREE.BoxGeometry(0.32, 4.8, 0.32), stoneMat);
-spire.position.set(2.35, 2.4, 0);
-const arm = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.18, 0.18), stoneMat);
-arm.position.set(1.7, 4.5, 0);
-const lamp = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), tealGlow);
-lamp.position.set(1.0, 4.15, 0);
+// 4. 315° Sealed White Architectural Cube / Pavilion (right on the glass deck!)
+//    Lap 1: serene, completely solid, featureless white cube resting quietly on the glass.
+//    Lap 2 (through the glass bottom): hollow dark crystal/starlight chamber with a miniature glowing square tunnel!
+const cubeGroup = new THREE.Group();
+const cubeShell = makeHollowShell(2.2, 2.2, 2.2, 0.16, stoneMat, innerDarkMat);
+cubeShell.position.set(0.35, 0, 0);
+cubeGroup.add(cubeShell);
 
-// Underside counterpart (Lap 2): blooming geometric cyan crystal/root network beneath the deck
-const rootHub = new THREE.Group();
-rootHub.position.set(2.35, -0.35, 0);
-const rootMat = new THREE.MeshBasicMaterial({ color: 0x18e0f0, transparent: true, opacity: 0.82 });
-const branches = [
-  [0, -1.6, 0, 0.14, 3.2, 0, 0],
-  [-0.9, -1.3, 0.5, 0.08, 2.8, 0.32, 0.55],
-  [-1.6, -1.9, -0.4, 0.07, 3.4, -0.25, 0.72],
-  [-0.5, -2.4, -0.9, 0.07, 2.9, -0.45, 0.25],
-  [0.3, -2.1, 0.8, 0.06, 2.5, 0.38, -0.22],
-  [-2.2, -1.1, 0.2, 0.06, 2.4, 0.15, 1.05],
-];
-for (const [bx, by, bz, r, len, rx, rz] of branches) {
-  const b = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.35, r, len, 6), rootMat);
-  b.position.set(bx, by, bz);
-  b.rotation.set(rx, 0, rz);
-  rootHub.add(b);
-  const tip = new THREE.Mesh(new THREE.OctahedronGeometry(r * 1.9, 0), tealGlow);
-  tip.position.set(bx * 1.45, by - len * 0.42, bz * 1.45);
-  rootHub.add(tip);
+// Secret glowing interior inside the sealed white cube (receding neon square frames + floating crystals!)
+const cubeMiniFrames = [];
+for (let r = 0; r < 5; r++) {
+  const sz = 1.55 - r * 0.24;
+  const col = r % 2 === 0 ? 0x14e8f5 : 0xff7a1a;
+  const sq = new THREE.LineSegments(
+    new THREE.EdgesGeometry(new THREE.BoxGeometry(sz, 0.04, sz)),
+    new THREE.LineBasicMaterial({ color: col }),
+  );
+  sq.position.set(0.35, 0.25 + r * 0.4, 0);
+  sq.rotation.y = r * 0.28;
+  cubeGroup.add(sq);
+  cubeMiniFrames.push(sq);
 }
-beaconGroup.add(spire, arm, lamp, rootHub);
-placeOnMobius(beaconGroup, Math.PI * 1.75, 0);
+const cubeCenterCrystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), tealGlow);
+cubeCenterCrystal.position.set(0.35, 1.15, 0);
+cubeGroup.add(cubeCenterCrystal);
+placeOnMobius(cubeGroup, Math.PI * 1.75, 0, 0.01);
 
 // ---------- Companion Rolling Sphere ----------
 const companionBall = new THREE.Mesh(new THREE.SphereGeometry(0.28, 24, 16), orangeGlow);
@@ -1121,26 +1171,37 @@ renderer.setAnimationLoop(() => {
   skyMat.uniforms.uTime.value = elapsed;
   seaMat.uniforms.uTime.value = elapsed;
 
-  // Animate dual-sided landmarks & companion ball
+  // Animate landmarks & their hidden Lap 2 interiors
   pendulumPivot.rotation.z = Math.sin(elapsed * 1.6) * 0.55;
-  underPendPivot.rotation.z = -Math.sin(elapsed * 1.6) * 0.55;
-  monoRing.rotation.x = elapsed * 0.55;
-  monoRing.rotation.y = elapsed * 0.35;
-  clockOuter.rotation.x = elapsed * 0.65;
-  clockOuter.rotation.z = elapsed * 0.4;
-  clockInner.rotation.y = -elapsed * 0.95;
-  clockCore.rotation.y = elapsed * 1.4;
-  lamp.rotation.y = elapsed * 0.9;
-  rootHub.rotation.y = Math.sin(elapsed * 0.35) * 0.06;
+  gearOuter.rotation.z = elapsed * 0.9;
+  gearInner.rotation.z = -elapsed * 1.6;
+  gearCore.rotation.y = elapsed * 2.0;
 
-  // Two-sided Escher staircase balls: orange bounces down the top, teal bounces up the underside!
-  const sPhase = (elapsed * 0.7) % 1;
-  const sIdx = sPhase * 7;
+  // Blinking data-core LEDs & rings hidden inside the hollow Black Monolith
+  for (const b of monoBlinkLights) {
+    const on = Math.sin(elapsed * b.speed + b.phase) > -0.15;
+    b.mesh.visible = on;
+  }
+  monoCoreRing1.rotation.x = elapsed * 0.7;
+  monoCoreRing1.rotation.y = elapsed * 0.45;
+  monoCoreRing2.rotation.y = -elapsed * 1.1;
+  monoCoreRing2.rotation.z = elapsed * 0.6;
+
+  // Two-sided enclosed Escher staircase balls (orange on top, hidden teal bouncing inside underbelly!)
+  const sPhase = (elapsed * 0.65) % 1;
+  const sIdx = sPhase * (STEP_N - 1);
   const sHop = Math.abs(Math.sin(sIdx * Math.PI));
-  stairBallTop.position.set(-2.2, 0.9 + sIdx * 0.35 + sHop * 0.24, -sIdx * 0.42);
-  const sIdx2 = (1 - sPhase) * 7;
+  stairBallTop.position.set(STAIR_X, 0.88 + sIdx * STEP_H + sHop * 0.24, STAIR_LEN * 0.5 - (sIdx + 0.5) * STEP_D);
+  const sIdx2 = (1 - sPhase) * (STEP_N - 1);
   const sHop2 = Math.abs(Math.sin(sIdx2 * Math.PI));
-  stairBallUnder.position.set(-2.2, -0.22 + sIdx2 * 0.35 - sHop2 * 0.24, -sIdx2 * 0.42);
+  stairBallUnder.position.set(STAIR_X, 0.14 + sIdx2 * STEP_H - sHop2 * 0.12, STAIR_LEN * 0.5 - (sIdx2 + 0.5) * STEP_D);
+
+  // Receding luminous frames hidden inside the sealed white cube
+  cubeMiniFrames.forEach((sq, idx) => {
+    sq.rotation.y = idx * 0.28 + elapsed * (idx % 2 === 0 ? 0.35 : -0.35);
+  });
+  cubeCenterCrystal.rotation.y = elapsed * 0.9;
+  cubeCenterCrystal.rotation.x = elapsed * 0.5;
 
   // Smoothly shift the ON <-> NO plaque color between Lap 1 amber and Lap 2 cyan
   const targetSide = state.u < TWO_PI ? 0 : 1;
