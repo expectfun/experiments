@@ -409,28 +409,24 @@ for (const zOff of [-0.22, 0.22]) {
 const START_GATE_U = 0.18;
 placeOnMobius(startGate, START_GATE_U, 0);
 
-// ---------- 4 Dual-Sided Landmarks (Sealed on Lap 1, Open Through the Glass on Lap 2!) ----------
-// Each landmark sits directly on the frosted glass deck, completely enclosed on all
-// 4 sides + roof, and open ONLY on its bottom face — so Lap 1 has zero spoilers and
-// Lap 2 reveals a secret illuminated interior right beneath your feet!
+// ---------- 4 Distinct Dual-Sided Landmarks (Sealed on Lap 1, Open Through Glass on Lap 2!) ----------
+// Each sits on the frosted glass deck with solid same-side collisions on Lap 1 and
+// plenty of open walking space around it; on Lap 2 you walk right over their open
+// undersides to discover each secret interior.
 
 function makeHollowShell(w, h, d, wallT, outerMat, innerMat = outerMat) {
   const g = new THREE.Group();
   const halfW = w / 2, halfD = d / 2;
-  // Left & right walls
   const sideGeo = new THREE.BoxGeometry(wallT, h, d);
   const wL = new THREE.Mesh(sideGeo, outerMat); wL.position.set(-halfW + wallT / 2, h / 2, 0);
   const wR = new THREE.Mesh(sideGeo, outerMat); wR.position.set(halfW - wallT / 2, h / 2, 0);
-  // Front & back walls
   const fbGeo = new THREE.BoxGeometry(w - wallT * 2, h, wallT);
   const wF = new THREE.Mesh(fbGeo, outerMat); wF.position.set(0, h / 2, halfD - wallT / 2);
   const wB = new THREE.Mesh(fbGeo, outerMat); wB.position.set(0, h / 2, -halfD + wallT / 2);
-  // Sealed roof (bottom y = 0 is completely open to the glass floor!)
   const roof = new THREE.Mesh(new THREE.BoxGeometry(w, wallT, d), outerMat);
   roof.position.set(0, h - wallT / 2, 0);
   g.add(wL, wR, wF, wB, roof);
   if (innerMat !== outerMat) {
-    // Subtle dark inner liner so interior lights pop cleanly
     const inRoof = new THREE.Mesh(new THREE.PlaneGeometry(w - wallT * 2, d - wallT * 2), innerMat);
     inRoof.rotation.x = Math.PI / 2;
     inRoof.position.set(0, h - wallT - 0.01, 0);
@@ -441,85 +437,167 @@ function makeHollowShell(w, h, d, wallT, outerMat, innerMat = outerMat) {
 
 const innerDarkMat = new THREE.MeshBasicMaterial({ color: 0x040d14, side: THREE.DoubleSide });
 
-// 1. 45° Asymmetric L-Arch + Swinging Orange Pendulum on a Sealed Stone Pedestal
-//    Lap 1: clean white arch & pendulum on a plain closed pedestal.
-//    Lap 2 (through the glass bottom): hidden glowing cyan escapement gears driving the pendulum!
+// Solid Lap-1 obstacle boxes in (u, v) strip coordinates so you walk around objects on Lap 1
+// and walk freely OVER their open undersides on Lap 2!
+const SOLID_OBSTACLES = [];
+function registerObstacle(uCenter, localX, localZ, sx, sz) {
+  // localX = +right = -v, localZ = -forward = -u * R
+  SOLID_OBSTACLES.push({
+    u: uCenter - localZ / R,
+    v: -localX,
+    halfU: (sz * 0.5) / R,
+    halfV: sx * 0.5,
+  });
+}
+
+// 1. 45° Pendulum Arch -> Hidden Live Analog Clock (showing real local time!) inside Pedestal
+const U_PEND = Math.PI * 0.25;
 const archGroup = new THREE.Group();
-const pedShell = makeHollowShell(1.75, 1.15, 1.75, 0.14, stoneMat, innerDarkMat);
-pedShell.position.set(-0.6, 0, 0);
-const archPost = new THREE.Mesh(new THREE.BoxGeometry(0.42, 4.2, 0.42), stoneMat);
-archPost.position.set(-1.1, 3.2, 0);
-const archBeam = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.36, 0.42), stoneMat);
-archBeam.position.set(-0.0, 5.15, 0);
+const pedShell = makeHollowShell(1.65, 1.15, 1.65, 0.12, stoneMat, innerDarkMat);
+pedShell.position.set(-0.85, 0, 0);
+registerObstacle(U_PEND, -0.85, 0, 1.65, 1.65);
+
+const archPost = new THREE.Mesh(new THREE.BoxGeometry(0.4, 4.1, 0.4), stoneMat);
+archPost.position.set(-1.35, 3.15, 0);
+const archBeam = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.34, 0.4), stoneMat);
+archBeam.position.set(-0.2, 5.08, 0);
 const pendulumPivot = new THREE.Group();
-pendulumPivot.position.set(0.95, 4.98, 0);
-const pendRod = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.3, 8), stoneMat);
-pendRod.position.y = -1.15;
+pendulumPivot.position.set(0.85, 4.92, 0);
+const pendRod = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 2.35, 8), stoneMat);
+pendRod.position.y = -1.175;
 const pendBob = new THREE.Mesh(new THREE.SphereGeometry(0.3, 24, 16), orangeGlow);
-pendBob.position.y = -2.3;
+pendBob.position.y = -2.35;
 pendulumPivot.add(pendRod, pendBob);
 
-// Secret interior inside the pedestal (strictly inside y in [0.15..0.95], invisible on Lap 1!)
-const gearOuter = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.045, 8, 24), tealGlow);
-gearOuter.rotation.x = Math.PI / 2;
-gearOuter.position.set(-0.6, 0.35, 0);
-const gearInner = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.04, 8, 16), orangeGlow);
-gearInner.rotation.x = Math.PI / 2;
-gearInner.position.set(-0.6, 0.62, 0);
-const gearCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), tealGlow);
-gearCore.position.set(-0.6, 0.78, 0);
-archGroup.add(pedShell, archPost, archBeam, pendulumPivot, gearOuter, gearInner, gearCore);
-placeOnMobius(archGroup, Math.PI * 0.25, 0, 0.01);
+// Hidden live analog clock face mounted face-down inside the sealed pedestal (visible ONLY on Lap 2!)
+const clockCanvas = document.createElement("canvas");
+clockCanvas.width = 512;
+clockCanvas.height = 512;
+const clockCtx = clockCanvas.getContext("2d");
+const clockTex = new THREE.CanvasTexture(clockCanvas);
+clockTex.colorSpace = THREE.SRGBColorSpace;
+const clockDial = new THREE.Mesh(
+  new THREE.PlaneGeometry(1.36, 1.36),
+  new THREE.MeshBasicMaterial({ map: clockTex, side: THREE.FrontSide }),
+);
+// Face strictly downward (-Y) toward the glass floor so it's invisible from Lap 1
+clockDial.rotation.x = Math.PI / 2;
+clockDial.position.set(-0.85, 0.22, 0);
+archGroup.add(pedShell, archPost, archBeam, pendulumPivot, clockDial);
+placeOnMobius(archGroup, U_PEND, 0, 0.01);
 
-// 2. 135° The Hollow Black 2001 Monolith (placed right on the glass deck!)
-//    Lap 1: pure, silent, completely closed matte-black slab (no ring, zero spoilers).
-//    Lap 2 (through the glass bottom): hollow vertical chamber alive with blinking cyan/amber core lights!
+function drawLiveClock(now) {
+  const c = clockCtx;
+  c.save();
+  c.clearRect(0, 0, 512, 512);
+  // Pre-mirror X so looking down through the glass on Lap 2 reads clockwise with 12 at top!
+  c.translate(256, 256);
+  c.scale(-1, 1);
+
+  // Obsidian dial & glowing cyan rim
+  c.fillStyle = "#040e15";
+  c.beginPath();
+  c.arc(0, 0, 240, 0, TWO_PI);
+  c.fill();
+  c.strokeStyle = "rgba(20, 232, 245, 0.72)";
+  c.lineWidth = 6;
+  c.stroke();
+
+  // 12 crisp hour markers (cardinal 12/3/6/9 in warm amber)
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * TWO_PI - Math.PI / 2;
+    const isCard = i % 3 === 0;
+    c.strokeStyle = isCard ? "#ff8828" : "rgba(200, 244, 248, 0.75)";
+    c.lineWidth = isCard ? 8 : 4;
+    c.beginPath();
+    c.moveTo(Math.cos(a) * (isCard ? 184 : 200), Math.sin(a) * (isCard ? 184 : 200));
+    c.lineTo(Math.cos(a) * 224, Math.sin(a) * 224);
+    c.stroke();
+  }
+
+  const ms = now.getMilliseconds();
+  const sec = now.getSeconds() + ms / 1000;
+  const min = now.getMinutes() + sec / 60;
+  const hr = (now.getHours() % 12) + min / 60;
+
+  const drawHand = (angle, len, width, color) => {
+    c.strokeStyle = color;
+    c.lineWidth = width;
+    c.lineCap = "round";
+    c.beginPath();
+    c.moveTo(0, 0);
+    c.lineTo(Math.cos(angle) * len, Math.sin(angle) * len);
+    c.stroke();
+  };
+  drawHand((hr / 12) * TWO_PI - Math.PI / 2, 118, 12, "#e8f8fa");
+  drawHand((min / 60) * TWO_PI - Math.PI / 2, 168, 8, "#14e8f5");
+  drawHand((sec / 60) * TWO_PI - Math.PI / 2, 194, 4, "#ff6a10");
+
+  // Center jewel
+  c.fillStyle = "#ff8828";
+  c.beginPath();
+  c.arc(0, 0, 12, 0, TWO_PI);
+  c.fill();
+  c.restore();
+  clockTex.needsUpdate = true;
+}
+
+// 2. 135° True 1 : 4 : 9 Black 2001 Monolith (0.55 x 2.20 x 4.95 m, thin 4 cm walls!)
+//    Lap 1: iconic sealed matte-black 1:4:9 slab resting cleanly on the glass.
+//    Lap 2 (through the narrow open bottom slit): deep vertical HAL-9000 memory bay of blinking data slats!
+const U_MONO = Math.PI * 0.75;
+const MONO_X = 0.92;
+const MONO_T = 0.55;  // 1
+const MONO_W = 2.20;  // 4
+const MONO_H = 4.95;  // 9
 const monoGroup = new THREE.Group();
-const monoShell = makeHollowShell(1.35, 4.4, 2.2, 0.14, darkMonolithMat, innerDarkMat);
-monoShell.position.set(0.55, 0, 0);
+const monoShell = makeHollowShell(MONO_T, MONO_H, MONO_W, 0.04, darkMonolithMat, innerDarkMat);
+monoShell.position.set(MONO_X, 0, 0);
 monoGroup.add(monoShell);
+registerObstacle(U_MONO, MONO_X, 0, MONO_T, MONO_W);
 
+// Narrow vertical memory-bay slats arranged cleanly inside the 0.47 x 2.12 m slit
 const monoBlinkLights = [];
-const blinkGeo = new THREE.BoxGeometry(0.12, 0.18, 0.12);
-for (let row = 0; row < 6; row++) {
-  for (let col = 0; col < 4; col++) {
+const slatGeo = new THREE.BoxGeometry(0.18, 0.08, 0.26);
+for (let row = 0; row < 9; row++) {
+  for (let col = 0; col < 5; col++) {
     const isCyan = (row + col) % 2 === 0;
     const mat = new THREE.MeshBasicMaterial({ color: isCyan ? 0x14e8f5 : 0xff7a1a });
-    const led = new THREE.Mesh(blinkGeo, mat);
-    const lx = 0.55 + (col < 2 ? -0.44 : 0.44);
-    const lz = (col % 2 === 0 ? -0.55 : 0.55) + (row % 2 === 0 ? -0.15 : 0.15);
-    const ly = 0.55 + row * 0.62;
-    led.position.set(lx, ly, lz);
-    monoGroup.add(led);
-    monoBlinkLights.push({ mesh: led, mat, isCyan, phase: row * 1.3 + col * 2.1, speed: 1.5 + ((row * 3 + col) % 5) * 0.7 });
+    const slat = new THREE.Mesh(slatGeo, mat);
+    const lz = -0.82 + col * 0.41;
+    const ly = 0.38 + row * 0.49;
+    const lx = MONO_X + (row % 2 === 0 ? -0.09 : 0.09);
+    slat.position.set(lx, ly, lz);
+    monoGroup.add(slat);
+    monoBlinkLights.push({
+      mesh: slat,
+      phase: row * 1.1 + col * 1.9,
+      speed: 1.4 + ((row * 5 + col) % 6) * 0.55,
+    });
   }
 }
-const monoCoreRing1 = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.03, 8, 28), tealGlow);
-monoCoreRing1.position.set(0.55, 1.8, 0);
-const monoCoreRing2 = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.025, 8, 24), orangeGlow);
-monoCoreRing2.position.set(0.55, 3.0, 0);
-monoGroup.add(monoCoreRing1, monoCoreRing2);
-placeOnMobius(monoGroup, Math.PI * 0.75, 0, 0.01);
+// Thin vertical glowing spine inside the narrow monolith
+const monoSpine = new THREE.Mesh(new THREE.BoxGeometry(0.03, MONO_H - 0.5, 0.03), tealGlow);
+monoSpine.position.set(MONO_X, MONO_H * 0.5, 0);
+monoGroup.add(monoSpine);
+placeOnMobius(monoGroup, U_MONO, 0, 0.01);
 
-// 3. 225° Enclosed Two-Sided Escher Stairway + Vertical ON <-> NO Glass Plaque
-//    Lap 1: solid-sided white stepped monument on the glass with an orange ball on top + amber "ON".
-//    Lap 2 (through the glass bottom): open hollow stepped underbelly with a teal ball bouncing inside + cyan "NO"!
+// 3. 225° Enclosed Two-Sided Escher Stairway (now alone with generous walking room on the right!)
+const U_STAIR = Math.PI * 1.25;
 const stairGroup = new THREE.Group();
-const STAIR_X = -0.65;
-const STAIR_W = 1.35;
+const STAIR_X = -0.88;
+const STAIR_W = 1.32;
 const STEP_N = 7;
 const STEP_H = 0.36;
 const STEP_D = 0.46;
 const STAIR_LEN = STEP_N * STEP_D;
 const STAIR_MAX_H = STEP_N * STEP_H;
 
-// 7 individual steps (each 0.52 m thick so the underbelly is a crisp stepped ceiling!)
 for (let s = 0; s < STEP_N; s++) {
   const step = new THREE.Mesh(new THREE.BoxGeometry(STAIR_W - 0.16, 0.52, STEP_D + 0.02), stoneMat);
   step.position.set(STAIR_X, 0.26 + s * STEP_H + 0.18, STAIR_LEN * 0.5 - (s + 0.5) * STEP_D);
   stairGroup.add(step);
 }
-// Solid triangular/stepped white side-walls & back wall enclosing the staircase down to y = 0 (hides underbelly on Lap 1!)
 for (const side of [-1, 1]) {
   for (let s = 0; s < STEP_N; s++) {
     const wallH = (s + 1) * STEP_H + 0.36;
@@ -531,12 +609,16 @@ for (const side of [-1, 1]) {
 const backWall = new THREE.Mesh(new THREE.BoxGeometry(STAIR_W, STAIR_MAX_H + 0.36, 0.14), stoneMat);
 backWall.position.set(STAIR_X, (STAIR_MAX_H + 0.36) / 2, -STAIR_LEN * 0.5 - 0.06);
 stairGroup.add(backWall);
+registerObstacle(U_STAIR, STAIR_X, 0, STAIR_W, STAIR_LEN + 0.14);
 
 const stairBallTop = new THREE.Mesh(new THREE.SphereGeometry(0.18, 20, 14), orangeGlow);
 const stairBallUnder = new THREE.Mesh(new THREE.SphereGeometry(0.18, 20, 14), tealGlow);
 stairGroup.add(stairBallTop, stairBallUnder);
+placeOnMobius(stairGroup, U_STAIR, 0, 0.01);
 
-// Vertical ON <-> NO glass plaque beside the stairs (amber "ON" on Lap 1, cyan "NO" on Lap 2!)
+// 4. 315° Dedicated ON <-> NO Vertical Glass Plaque (replaces White Pavilion, plenty of room!)
+const U_ONNO = Math.PI * 1.75;
+const onNoGroup = new THREE.Group();
 function makeOnNoTexture() {
   const c = document.createElement("canvas");
   c.width = 512;
@@ -596,39 +678,13 @@ const onNoMat = new THREE.ShaderMaterial({
     }
   `,
 });
-const onNoFrame = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 1.1), onNoMat);
-onNoFrame.position.set(1.15, 1.1, 0);
-const onNoPost = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.7, 0.14), darkMonolithMat);
-onNoPost.position.set(2.32, 0.85, 0);
-stairGroup.add(onNoFrame, onNoPost);
-placeOnMobius(stairGroup, Math.PI * 1.25, 0, 0.01);
-
-// 4. 315° Sealed White Architectural Cube / Pavilion (right on the glass deck!)
-//    Lap 1: serene, completely solid, featureless white cube resting quietly on the glass.
-//    Lap 2 (through the glass bottom): hollow dark crystal/starlight chamber with a miniature glowing square tunnel!
-const cubeGroup = new THREE.Group();
-const cubeShell = makeHollowShell(2.2, 2.2, 2.2, 0.16, stoneMat, innerDarkMat);
-cubeShell.position.set(0.35, 0, 0);
-cubeGroup.add(cubeShell);
-
-// Secret glowing interior inside the sealed white cube (receding neon square frames + floating crystals!)
-const cubeMiniFrames = [];
-for (let r = 0; r < 5; r++) {
-  const sz = 1.55 - r * 0.24;
-  const col = r % 2 === 0 ? 0x14e8f5 : 0xff7a1a;
-  const sq = new THREE.LineSegments(
-    new THREE.EdgesGeometry(new THREE.BoxGeometry(sz, 0.04, sz)),
-    new THREE.LineBasicMaterial({ color: col }),
-  );
-  sq.position.set(0.35, 0.25 + r * 0.4, 0);
-  sq.rotation.y = r * 0.28;
-  cubeGroup.add(sq);
-  cubeMiniFrames.push(sq);
-}
-const cubeCenterCrystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), tealGlow);
-cubeCenterCrystal.position.set(0.35, 1.15, 0);
-cubeGroup.add(cubeCenterCrystal);
-placeOnMobius(cubeGroup, Math.PI * 1.75, 0, 0.01);
+const onNoFrame = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 1.05), onNoMat);
+onNoFrame.position.set(1.05, 1.35, 0);
+const onNoPost = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.1, 0.18), darkMonolithMat);
+onNoPost.position.set(2.22, 1.05, 0);
+onNoGroup.add(onNoFrame, onNoPost);
+registerObstacle(U_ONNO, 1.15, 0, 2.25, 0.35);
+placeOnMobius(onNoGroup, U_ONNO, 0, 0.01);
 
 // ---------- Companion Rolling Sphere ----------
 const companionBall = new THREE.Mesh(new THREE.SphereGeometry(0.28, 24, 16), orangeGlow);
@@ -1172,20 +1228,16 @@ renderer.setAnimationLoop(() => {
   seaMat.uniforms.uTime.value = elapsed;
 
   // Animate landmarks & their hidden Lap 2 interiors
-  pendulumPivot.rotation.z = Math.sin(elapsed * 1.6) * 0.55;
-  gearOuter.rotation.z = elapsed * 0.9;
-  gearInner.rotation.z = -elapsed * 1.6;
-  gearCore.rotation.y = elapsed * 2.0;
+  const now = new Date();
+  const secSmooth = now.getSeconds() + now.getMilliseconds() / 1000;
+  // Swing pendulum in real 1-second sync with the hidden live clock inside its pedestal!
+  pendulumPivot.rotation.z = Math.sin(secSmooth * Math.PI) * 0.48;
+  drawLiveClock(now);
 
-  // Blinking data-core LEDs & rings hidden inside the hollow Black Monolith
+  // Blinking HAL-style data slats hidden inside the narrow 1:4:9 Black Monolith
   for (const b of monoBlinkLights) {
-    const on = Math.sin(elapsed * b.speed + b.phase) > -0.15;
-    b.mesh.visible = on;
+    b.mesh.visible = Math.sin(elapsed * b.speed + b.phase) > -0.15;
   }
-  monoCoreRing1.rotation.x = elapsed * 0.7;
-  monoCoreRing1.rotation.y = elapsed * 0.45;
-  monoCoreRing2.rotation.y = -elapsed * 1.1;
-  monoCoreRing2.rotation.z = elapsed * 0.6;
 
   // Two-sided enclosed Escher staircase balls (orange on top, hidden teal bouncing inside underbelly!)
   const sPhase = (elapsed * 0.65) % 1;
@@ -1195,13 +1247,6 @@ renderer.setAnimationLoop(() => {
   const sIdx2 = (1 - sPhase) * (STEP_N - 1);
   const sHop2 = Math.abs(Math.sin(sIdx2 * Math.PI));
   stairBallUnder.position.set(STAIR_X, 0.14 + sIdx2 * STEP_H - sHop2 * 0.12, STAIR_LEN * 0.5 - (sIdx2 + 0.5) * STEP_D);
-
-  // Receding luminous frames hidden inside the sealed white cube
-  cubeMiniFrames.forEach((sq, idx) => {
-    sq.rotation.y = idx * 0.28 + elapsed * (idx % 2 === 0 ? 0.35 : -0.35);
-  });
-  cubeCenterCrystal.rotation.y = elapsed * 0.9;
-  cubeCenterCrystal.rotation.x = elapsed * 0.5;
 
   // Smoothly shift the ON <-> NO plaque color between Lap 1 amber and Lap 2 cyan
   const targetSide = state.u < TWO_PI ? 0 : 1;
@@ -1267,6 +1312,30 @@ renderer.setAnimationLoop(() => {
     const moveV = hasInput ? -_move.dot(fr0.right) * 4.2 : 0;
     state.u = ((state.u + (moveU / R) * dt) % FOUR_PI + FOUR_PI) % FOUR_PI;
     state.v = THREE.MathUtils.clamp(state.v + moveV * dt, -W / 2 + 0.65, W / 2 - 0.65);
+
+    // Same-side-only solid collisions: on Lap 1 you slide around landmarks;
+    // on Lap 2 they're on the other side of the glass so you walk freely over their open undersides!
+    if (state.u < TWO_PI) {
+      const padV = 0.42;
+      const padU = padV / R;
+      for (const ob of SOLID_OBSTACLES) {
+        let du = state.u - ob.u;
+        if (du > Math.PI) du -= TWO_PI;
+        if (du < -Math.PI) du += TWO_PI;
+        const dv = state.v - ob.v;
+        const limU = ob.halfU + padU;
+        const limV = ob.halfV + padV;
+        if (Math.abs(du) < limU && Math.abs(dv) < limV) {
+          const penU = (limU - Math.abs(du)) * R;
+          const penV = limV - Math.abs(dv);
+          if (penU < penV) {
+            state.u = ((ob.u + Math.sign(du || 1) * limU) % FOUR_PI + FOUR_PI) % FOUR_PI;
+          } else {
+            state.v = THREE.MathUtils.clamp(ob.v + Math.sign(dv || 1) * limV, -W / 2 + 0.65, W / 2 - 0.65);
+          }
+        }
+      }
+    }
 
     // Drop two-sided stylized footprints every ~1.4 metres along the strip
     const du = Math.abs(state.u - lastPrintU);
