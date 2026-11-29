@@ -138,9 +138,17 @@ const wellMaterialFor = (modK) =>
             u = clamp((-vPos.z / 8.0) * 0.5 + 0.5, 0.0, 1.0);
           }
         }
+        // Exact arm index for stairs & corner landings (no diagonal split across 2x2m landings!):
+        // arm 0 (-Z): x < 6, z < -6 | arm 1 (+X): x > 6, z < 6 | arm 2 (+Z): x > -6, z > 6 | arm 3 (-X): rest
+        float stairArm;
+        if (vPos.x < 5.99 && vPos.z < -5.99) stairArm = 0.0;
+        else if (vPos.x > 5.99 && vPos.z < 5.99) stairArm = 1.0;
+        else if (vPos.x > -5.99 && vPos.z > 5.99) stairArm = 2.0;
+        else stairArm = 3.0;
+
         float shepardRamp = mix(1.12, 0.76, u);
         // Each of the 4 intertwined staircases gets a softer (65%) hint of its spiral's mineral stone.
-        float spiral = mod(arm - modK + 4.0, 4.0);
+        float spiral = mod(stairArm - modK + 4.0, 4.0);
         vec3 spiralTint;
         if (spiral < 0.5) spiralTint = vec3(1.09, 1.02, 0.87);
         else if (spiral < 1.5) spiralTint = vec3(1.09, 0.91, 0.96);
