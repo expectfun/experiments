@@ -1,0 +1,1384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Three Shadows — 3D Assembly Puzzle</title>
+<style>
+  :root {
+    --bg: #15171c;
+    --panel: rgba(24, 27, 34, 0.82);
+    --panel-hover: rgba(38, 43, 54, 0.92);
+    --border: rgba(255, 245, 228, 0.14);
+    --text: #efeae0;
+    --muted: #9da3b0;
+    --accent: #e8b068;
+    --accent-soft: rgba(232, 176, 104, 0.18);
+    --ok: #7bd89b;
+    --font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    user-select: none;
+    touch-action: none;
+  }
+
+  #stage {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: grab;
+  }
+  canvas.dragging { cursor: grabbing; }
+  canvas.hover-piece { cursor: pointer; }
+
+  /* HUD Layout */
+  .hud-top {
+    position: fixed;
+    top: max(14px, env(safe-area-inset-top));
+    left: max(14px, env(safe-area-inset-left));
+    right: max(14px, env(safe-area-inset-right));
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    pointer-events: none;
+    z-index: 10;
+  }
+
+  .hud-bottom {
+    position: fixed;
+    bottom: max(14px, env(safe-area-inset-bottom));
+    left: max(14px, env(safe-area-inset-left));
+    right: max(14px, env(safe-area-inset-right));
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 10px;
+    pointer-events: none;
+    z-index: 10;
+  }
+
+  .pill-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 5px;
+    background: var(--panel);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    pointer-events: auto;
+  }
+
+  .title-pill {
+    padding: 5px 12px;
+    gap: 10px;
+  }
+
+  .back-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--muted);
+    text-decoration: none;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 4px 8px;
+    margin-left: -4px;
+    border-radius: 7px;
+    transition: background 120ms ease, color 120ms ease;
+    white-space: nowrap;
+  }
+  .back-link:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text);
+  }
+
+  .title-main {
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--text);
+  }
+
+  .progress-badge {
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--accent);
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+  }
+  .progress-badge.done {
+    color: #132219;
+    background: var(--ok);
+  }
+
+  .words-pill {
+    padding: 7px 12px;
+    gap: 10px;
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .words-pill strong {
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  button {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    font-family: var(--font);
+    font-size: 12px;
+    font-weight: 500;
+    padding: 6px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+    white-space: nowrap;
+  }
+
+  button:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text);
+  }
+
+  button.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: rgba(232, 176, 104, 0.35);
+  }
+
+  button.primary {
+    background: var(--accent);
+    color: #1a140d;
+    font-weight: 600;
+  }
+  button.primary:hover {
+    background: #f0bf7e;
+    color: #1a140d;
+  }
+
+  button:disabled {
+    opacity: 0.35;
+    cursor: default;
+    pointer-events: none;
+  }
+
+  .divider {
+    width: 1px;
+    height: 18px;
+    background: var(--border);
+    margin: 0 2px;
+  }
+
+  .piece-controls {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    transition: opacity 150ms ease, transform 150ms ease;
+  }
+  .piece-controls.hidden {
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(6px);
+  }
+
+  .angle-readout {
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+    min-width: 40px;
+    text-align: center;
+    padding: 0 4px;
+  }
+
+  .help-strip {
+    position: fixed;
+    bottom: calc(max(64px, env(safe-area-inset-bottom) + 52px));
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: rgba(20, 22, 28, 0.72);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 11.5px;
+    pointer-events: none;
+    z-index: 9;
+    white-space: nowrap;
+    transition: opacity 300ms ease;
+  }
+
+  /* Loading overlay */
+  #loader {
+    position: fixed;
+    inset: 0;
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    z-index: 50;
+    transition: opacity 300ms ease;
+  }
+  #loader.fade { opacity: 0; pointer-events: none; }
+  .spinner {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: 2px solid rgba(232, 176, 104, 0.2);
+    border-top-color: var(--accent);
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .loader-text {
+    font-size: 13px;
+    color: var(--muted);
+    letter-spacing: 0.04em;
+  }
+
+  /* Solved banner */
+  #solved-banner {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%) scale(0.95);
+    padding: 22px 28px;
+    background: rgba(20, 23, 30, 0.92);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgba(232, 176, 104, 0.45);
+    border-radius: 16px;
+    text-align: center;
+    z-index: 30;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 280ms ease, transform 280ms ease;
+    max-width: 90vw;
+  }
+  #solved-banner.show {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  #solved-banner h2 {
+    margin: 0 0 6px;
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--accent);
+  }
+  #solved-banner .revealed-words {
+    font-size: 14px;
+    letter-spacing: 0.18em;
+    color: var(--text);
+    margin: 0 0 12px;
+    font-weight: 600;
+  }
+  #solved-banner p {
+    margin: 0 0 16px;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  #solved-banner .actions {
+    display: flex;
+    gap: 8px;
+    justify-content: center;
+  }
+
+  @media (max-width: 720px) {
+    .help-strip { display: none; }
+    .words-pill { display: none; }
+    button { padding: 6px 8px; font-size: 11.5px; }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "../mixed/three/build/three.module.js",
+    "three/addons/": "../mixed/three/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="stage"></div>
+
+<div id="loader">
+  <div class="spinner"></div>
+  <div class="loader-text">Carving 58 bronze segments…</div>
+</div>
+
+<div class="hud-top">
+  <div class="pill-group title-pill">
+    <a class="back-link" href="../index.html" title="Back to Shadow test notebook">← Shadow test</a>
+    <div class="divider"></div>
+    <span class="title-main">THREE SHADOWS</span>
+    <span class="progress-badge" id="progress">0 / 5</span>
+  </div>
+
+  <div class="pill-group" role="group" aria-label="Puzzle settings">
+    <button id="mode-assemble" class="active" title="Drag pieces into place and rotate them">Assemble</button>
+    <button id="mode-twist" title="Pieces hang on wires; rotate them into alignment">Twist Only</button>
+    <div class="divider"></div>
+    <button data-count="5" class="active">5 pcs</button>
+    <button data-count="10">10 pcs</button>
+    <button data-count="15">15 pcs</button>
+    <div class="divider"></div>
+    <button id="btn-guides" class="active" title="Show ceiling anchor guides">Guides</button>
+    <button id="btn-hint" title="Highlight one unsolved piece and its target">Hint</button>
+    <button id="btn-reset" title="Scramble again">Scramble</button>
+  </div>
+
+  <div class="pill-group words-pill" id="words-pill" title="Click to peek or hide target words" style="cursor:pointer;">
+    <span id="words-text">????? · ????? · ?????</span>
+  </div>
+</div>
+
+<div class="help-strip" id="help-strip">
+  Drag piece to move · Scroll or Q/E to rotate · Drag background to orbit
+</div>
+
+<div class="hud-bottom">
+  <div class="pill-group" role="group" aria-label="Camera views">
+    <button data-cam="gallery" class="active">1 Gallery</button>
+    <button data-cam="floor">2 Floor</button>
+    <button data-cam="left">3 Left Wall</button>
+    <button data-cam="right">4 Right Wall</button>
+  </div>
+
+  <div class="pill-group piece-controls hidden" id="piece-controls">
+    <button id="btn-rot-l" title="Rotate left 90° (Q)">⟲ 90°</button>
+    <span class="angle-readout" id="angle-readout">0°</span>
+    <button id="btn-rot-r" title="Rotate right 90° (E)">⟳ 90°</button>
+  </div>
+</div>
+
+<div id="solved-banner">
+  <h2>Sculpture Assembled</h2>
+  <div class="revealed-words">HAPPY · AGENT · CODER</div>
+  <p id="solved-stats">Solved in 0:00</p>
+  <div class="actions">
+    <button id="btn-admire">Admire</button>
+    <button id="btn-next" class="primary">Try 10 Pieces</button>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ============================================================
+// 1. Fable -> Sol Core SDF & Marching Tetrahedra Geometry
+// ============================================================
+const P = {
+  H: 1.0, hw: 0.075, WC: 0.9, gC: 0.18, WA: 0.44, gA: 0.085,
+  kA: 1.31, kappa: 0.45, tilt: 0.17, D: 400, k: 0.02,
+  c: [3.0, 2.9, 5.75],
+};
+P.LC = 5 * P.WC + 4 * P.gC;
+P.LA = 5 * P.WA + 4 * P.gA;
+P.yt = P.H / 2 - P.hw;
+
+function fillet(pts, rad) {
+  const out = [], n = pts.length;
+  const closed = Math.abs(pts[0][0] - pts[n - 1][0]) < 1e-9 && Math.abs(pts[0][1] - pts[n - 1][1]) < 1e-9;
+  for (let i = 0; i < n; i++) {
+    const p = pts[i], r = Array.isArray(rad) ? rad[i] : rad;
+    let a, b;
+    if (i > 0 && i < n - 1) { a = pts[i - 1]; b = pts[i + 1]; }
+    else if (closed && i === 0) { a = pts[n - 2]; b = pts[1]; }
+    else { if (!(closed && i === n - 1)) out.push(p); continue; }
+    if (!r) { out.push(p); continue; }
+    const la = Math.hypot(a[0] - p[0], a[1] - p[1]);
+    const lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+    const rr = Math.min(r, la * 0.5, lb * 0.5);
+    const A = [p[0] + (a[0] - p[0]) / la * rr, p[1] + (a[1] - p[1]) / la * rr];
+    const B = [p[0] + (b[0] - p[0]) / lb * rr, p[1] + (b[1] - p[1]) / lb * rr];
+    for (let s = 0; s <= 8; s++) {
+      const t = s / 8, u = 1 - t, w = 0.7071, den = u * u + 2 * w * u * t + t * t;
+      out.push([
+        (u * u * A[0] + 2 * w * u * t * p[0] + t * t * B[0]) / den,
+        (u * u * A[1] + 2 * w * u * t * p[1] + t * t * B[1]) / den
+      ]);
+    }
+  }
+  if (closed) out.push(out[0]);
+  return out;
+}
+
+const GLY = {
+  wC: [[[[1, .70], [1, 1], [0, 1], [0, 0], [1, 0], [1, .30]], .2]],
+  wO: [[[[0, .5], [0, 1], [1, 1], [1, 0], [0, 0], [0, .5]], .22]],
+  wD: [[[[0, 0], [0, 1], [1, 1], [1, 0], [0, 0]], [0, 0, .3, .3, 0]]],
+  wE: [[[[1, 1], [0, 1], [0, 0], [1, 0]], 0], [[[0, .5], [1, .5]], 0]],
+  wR: [[[[0, 0], [0, 1], [1, 1], [1, .5], [0, .5]], [0, 0, .2, .2, 0]], [[[.5, .5], [1, 0]], 0]],
+  wA: [[[[0, 0], [0, 1], [1, 1], [1, 0]], .17], [[[0, .42], [1, .42]], 0]],
+  wG: [[[[1, .72], [1, 1], [0, 1], [0, 0], [1, 0], [1, .45], [.5, .45]], [0, .16, .16, .16, .16, 0, 0]]],
+  wN: [[[[0, 0], [0, 1], [1, 0], [1, 1]], 0]],
+  wT: [[[[0, 1], [1, 1]], 0], [[[.5, 1], [.5, 0]], 0]],
+  fH: [[[[0, 0], [0, 1]], 0], [[[1, 0], [1, 1]], 0], [[[0, .5], [1, .5]], 0]],
+  fA: [[[[0, 0], [0, 1], [1, 1], [1, 0]], .2], [[[0, .5], [1, .5]], 0]],
+  fP: [[[[0, 0], [0, 1], [1, 1], [1, .5], [0, .5]], [0, 0, .2, .2, 0]]],
+  fY: [[[[0, 1], [0, .74], [.5, .4], [1, .74], [1, 1]], [0, .1, 0, .1, 0]], [[[.5, .4], [.5, 0]], 0]],
+};
+
+function buildWord(keys, W, Hb, gap, sx, sy) {
+  const hw = P.hw, segs = [];
+  keys.forEach((key, i) => {
+    const x0 = i * (W + gap);
+    for (const [pts, rad] of GLY[key]) {
+      const wp = pts.map(([u, v]) => [x0 + hw + u * (W - 2 * hw), hw + v * (Hb - 2 * hw)]);
+      const fp = fillet(wp, rad);
+      for (let j = 0; j + 1 < fp.length; j++) {
+        segs.push([fp[j][0], fp[j][1], fp[j + 1][0], fp[j + 1][1]]);
+      }
+    }
+  });
+  const L = keys.length * W + (keys.length - 1) * gap;
+  const res = 0.012, m = 0.12;
+  const nx = Math.ceil((L + 2 * m) / res) + 1, ny = Math.ceil((Hb + 2 * m) / res) + 1;
+  const d = new Float32Array(nx * ny);
+  for (let j = 0; j < ny; j++) {
+    for (let i = 0; i < nx; i++) {
+      const x = -m + i * res, y = -m + j * res;
+      let best = 1e9;
+      for (let s = 0; s < segs.length; s++) {
+        const g = segs[s];
+        if (Math.abs(x - g[0]) > 0.45 && Math.abs(x - g[2]) > 0.45) continue;
+        const vx = g[2] - g[0], vy = g[3] - g[1], wx = x - g[0], wy = y - g[1];
+        let t = (wx * vx + wy * vy) / (vx * vx + vy * vy + 1e-12);
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const dx = wx - t * vx, dy = wy - t * vy, q = dx * dx + dy * dy;
+        if (q < best) best = q;
+      }
+      d[j * nx + i] = Math.min(Math.sqrt(best), 0.5) - hw;
+    }
+  }
+  return {
+    sample(u, v) {
+      const fx = (u / sx + L / 2 + m) / res, fy = (v / sy + Hb / 2 + m) / res;
+      if (fx < 0 || fy < 0 || fx >= nx - 1 || fy >= ny - 1) return 0.3;
+      const i = fx | 0, j = fy | 0, a = fx - i, b = fy - j, o = j * nx + i;
+      return (d[o] * (1 - a) + d[o + 1] * a) * (1 - b) + (d[o + nx] * (1 - a) + d[o + nx + 1] * a) * b;
+    }
+  };
+}
+
+function generateRawParts() {
+  const R = buildWord(['wC', 'wO', 'wD', 'wE', 'wR'], P.WC, P.H, P.gC, 1, 1);
+  const L = buildWord(['wA', 'wG', 'wE', 'wN', 'wT'], P.WA * P.kA, P.H, P.gA * P.kA, 1 / P.kA, 1);
+  const T = buildWord(['fH', 'fA', 'fP', 'fP', 'fY'], P.WC, P.LA * P.kappa, P.gC, 1, 1 / P.kappa);
+
+  const D = P.D, n = Math.hypot(1, P.tilt), Ty = D / n, Tz = -D * P.tilt / n, k2 = P.k * P.k, sh = P.tilt * P.yt;
+  const field = (x, y, z) => {
+    const sR = D / (D - z), dR = R.sample(x * sR, y * sR);
+    const sL = D / (D - x), dL = L.sample(-z * sL, y * sL);
+    const lam = Ty / (Ty - y), qz = Tz + (z - Tz) * lam;
+    const dT = T.sample(x * lam, -qz + sh);
+    let m = 0.5 * (dR + dL + Math.sqrt((dR - dL) * (dR - dL) + k2));
+    return 0.5 * (m + dT + Math.sqrt((m - dT) * (m - dT) + k2));
+  };
+
+  const step = 0.025;
+  const origin = [-P.LC / 2 - 0.1, -P.H / 2 - 0.1, -P.LA / 2 - 0.25];
+  const nx = Math.ceil((P.LC + 0.2) / step) + 1;
+  const ny = Math.ceil((P.H + 0.2) / step) + 1;
+  const nz = Math.ceil((P.LA + 0.5) / step) + 1;
+  const N = nx * ny * nz, stride = nx * ny;
+  const values = new Float32Array(N), labels = new Int32Array(N);
+
+  for (let k = 0; k < nz; k++) {
+    const z = origin[2] + k * step;
+    for (let j = 0; j < ny; j++) {
+      const y = origin[1] + j * step;
+      for (let i = 0; i < nx; i++) {
+        values[k * stride + j * nx + i] = field(origin[0] + i * step, y, z);
+      }
+    }
+  }
+
+  const parts = [], stack = [];
+  for (let s = 0; s < N; s++) {
+    if (values[s] >= 0 || labels[s]) continue;
+    const id = parts.length + 1;
+    const part = { positions: [], normals: [], top: -Infinity, anchor: [0, 0, 0], sum: [0, 0, 0], count: 0 };
+    parts.push(part);
+    stack.push(s);
+    labels[s] = id;
+    while (stack.length) {
+      const q = stack.pop();
+      const i = q % nx, j = Math.floor(q / nx) % ny, k = Math.floor(q / stride);
+      const x = origin[0] + i * step, y = origin[1] + j * step, z = origin[2] + k * step;
+      part.sum[0] += x; part.sum[1] += y; part.sum[2] += z; part.count++;
+      if (y > part.top) { part.top = y; part.anchor = [x, y, z]; }
+      const nbrs = [
+        i > 0 ? q - 1 : -1, i < nx - 1 ? q + 1 : -1,
+        j > 0 ? q - nx : -1, j < ny - 1 ? q + nx : -1,
+        k > 0 ? q - stride : -1, k < nz - 1 ? q + stride : -1
+      ];
+      for (const r of nbrs) {
+        if (r >= 0 && values[r] < 0 && !labels[r]) {
+          labels[r] = id;
+          stack.push(r);
+        }
+      }
+    }
+  }
+
+  const offsets = [0, 1, nx + 1, nx, stride, stride + 1, stride + nx + 1, stride + nx];
+  const coords = [[0,0,0],[1,0,0],[1,1,0],[0,1,0],[0,0,1],[1,0,1],[1,1,1],[0,1,1]];
+  const tets = [[0,5,1,6],[0,1,2,6],[0,2,3,6],[0,3,7,6],[0,7,4,6],[0,4,5,6]];
+
+  const vertex = (a, b, pts, vs) => {
+    const t = vs[a] / (vs[a] - vs[b]);
+    return [
+      pts[a][0] + (pts[b][0] - pts[a][0]) * t,
+      pts[a][1] + (pts[b][1] - pts[a][1]) * t,
+      pts[a][2] + (pts[b][2] - pts[a][2]) * t
+    ];
+  };
+
+  const normal = (p) => {
+    const e = 0.002, [x, y, z] = p;
+    const vx = field(x + e, y, z) - field(x - e, y, z);
+    const vy = field(x, y + e, z) - field(x, y - e, z);
+    const vz = field(x, y, z + e) - field(x, y, z - e);
+    const len = Math.hypot(vx, vy, vz) || 1;
+    return [vx / len, vy / len, vz / len];
+  };
+
+  const tri = (part, a, b, c) => {
+    const na = normal(a), nb = normal(b), nc = normal(c);
+    const abx = b[0] - a[0], aby = b[1] - a[1], abz = b[2] - a[2];
+    const acx = c[0] - a[0], acy = c[1] - a[1], acz = c[2] - a[2];
+    const cx = aby * acz - abz * acy, cy = abz * acx - abx * acz, cz = abx * acy - aby * acx;
+    if (cx * na[0] + cy * na[1] + cz * na[2] < 0) {
+      part.positions.push(...a, ...c, ...b);
+      part.normals.push(...na, ...nc, ...nb);
+    } else {
+      part.positions.push(...a, ...b, ...c);
+      part.normals.push(...na, ...nb, ...nc);
+    }
+  };
+
+  for (let k = 0; k < nz - 1; k++) {
+    for (let j = 0; j < ny - 1; j++) {
+      for (let i = 0; i < nx - 1; i++) {
+        const base = k * stride + j * nx + i;
+        const vs = offsets.map(o => values[base + o]);
+        if (vs.every(v => v >= 0) || vs.every(v => v < 0)) continue;
+        const pts = coords.map(c => [
+          origin[0] + (i + c[0]) * step,
+          origin[1] + (j + c[1]) * step,
+          origin[2] + (k + c[2]) * step
+        ]);
+        for (const tet of tets) {
+          const ins = [], out = [];
+          for (const a of tet) (vs[a] < 0 ? ins : out).push(a);
+          if (!ins.length || !out.length) continue;
+          const part = parts[labels[base + offsets[ins[0]]] - 1];
+          if (ins.length === 1) {
+            tri(part, vertex(ins[0], out[0], pts, vs), vertex(ins[0], out[1], pts, vs), vertex(ins[0], out[2], pts, vs));
+          } else if (ins.length === 3) {
+            tri(part, vertex(ins[0], out[0], pts, vs), vertex(ins[1], out[0], pts, vs), vertex(ins[2], out[0], pts, vs));
+          } else {
+            const a = vertex(ins[0], out[0], pts, vs), b = vertex(ins[0], out[1], pts, vs);
+            const c = vertex(ins[1], out[0], pts, vs), d = vertex(ins[1], out[1], pts, vs);
+            tri(part, a, b, c);
+            tri(part, b, d, c);
+          }
+        }
+      }
+    }
+  }
+
+  return parts.filter(p => p.positions.length > 0).map(p => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(p.positions, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(p.normals, 3));
+    const centroid = new THREE.Vector3(p.sum[0] / p.count, p.sum[1] / p.count, p.sum[2] / p.count);
+    return {
+      geometry: g,
+      centroid, // sculpture-local
+      anchor: new THREE.Vector3(p.anchor[0], p.anchor[1] + step * 0.5, p.anchor[2]),
+      count: p.count
+    };
+  });
+}
+
+// Group 58 raw parts into K spatial clusters (5 = 5 letter columns, 10 = 2 per column, 15 = 3 per column)
+function clusterParts(rawParts, targetCount) {
+  // First bucket into the 5 X-letter columns
+  const cols = [[], [], [], [], []];
+  for (const rp of rawParts) {
+    const col = Math.max(0, Math.min(4, Math.floor((rp.centroid.x + P.LC / 2) / (P.WC + P.gC))));
+    cols[col].push(rp);
+  }
+
+  const splitsPerCol = Math.max(1, Math.round(targetCount / 5));
+  const groups = [];
+
+  for (let c = 0; c < 5; c++) {
+    const list = cols[c].slice().sort((a, b) => a.centroid.z - b.centroid.z);
+    if (splitsPerCol === 1 || list.length <= 1) {
+      groups.push(list);
+    } else {
+      const k = Math.min(splitsPerCol, list.length);
+      // Partition sorted-by-Z list into k roughly equal volume buckets
+      const totalVoxels = list.reduce((s, p) => s + p.count, 0);
+      let acc = 0, bucket = [], createdInCol = 0;
+      for (let i = 0; i < list.length; i++) {
+        bucket.push(list[i]);
+        acc += list[i].count;
+        const remainingBuckets = k - createdInCol - 1;
+        const remainingItems = list.length - i - 1;
+        if (bucket.length && remainingBuckets > 0 && (acc >= totalVoxels / k || remainingItems === remainingBuckets)) {
+          groups.push(bucket);
+          createdInCol++;
+          bucket = [];
+          acc = 0;
+        }
+      }
+      if (bucket.length) groups.push(bucket);
+    }
+  }
+  return groups;
+}
+
+// ============================================================
+// 2. Subtle Web Audio Chimes
+// ============================================================
+let audioCtx = null;
+function playTone(freq, duration = 0.28, gainVal = 0.08, delay = 0) {
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const now = audioCtx.currentTime + delay;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(gainVal, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
+  } catch {}
+}
+
+const PENTATONIC = [392.0, 440.0, 523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
+function playLockSound(lockedCount) {
+  const note = PENTATONIC[(lockedCount - 1) % PENTATONIC.length];
+  playTone(note, 0.35, 0.09, 0);
+  playTone(note * 1.5, 0.45, 0.045, 0.04);
+}
+function playClickSound() {
+  playTone(280, 0.06, 0.035, 0);
+}
+function playSolvedChord() {
+  [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => playTone(f, 0.9, 0.07, idx * 0.07));
+}
+
+// ============================================================
+// 3. Three.js Scene Setup (Fable -> Sol Gallery)
+// ============================================================
+const stage = document.getElementById('stage');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#15171c');
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+stage.appendChild(renderer.domElement);
+
+const camera = new THREE.PerspectiveCamera(30, window.innerWidth / window.innerHeight, 0.1, 1000);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.07;
+controls.maxPolarAngle = Math.PI * 0.485;
+controls.minDistance = 4;
+controls.maxDistance = 38;
+
+const centerVec = new THREE.Vector3(...P.c);
+
+const CAM_PRESETS = {
+  gallery: { pos: new THREE.Vector3(6.2, 8.8, 19.5), target: new THREE.Vector3(0.4, 1.3, 3.8) },
+  floor:   { pos: new THREE.Vector3(3.0, 15.8, 7.6), target: new THREE.Vector3(3.0, 0.0, 5.1) },
+  left:    { pos: new THREE.Vector3(14.5, 3.4, 10.2), target: new THREE.Vector3(-2.6, 2.9, 4.0) },
+  right:   { pos: new THREE.Vector3(3.0, 3.2, 16.5), target: new THREE.Vector3(3.0, 2.9, 0.0) },
+};
+camera.position.copy(CAM_PRESETS.gallery.pos);
+controls.target.copy(CAM_PRESETS.gallery.target);
+controls.update();
+
+// Lighting
+scene.add(new THREE.HemisphereLight(0xb7c6dd, 0x35312c, 0.30));
+
+const stoneMat = new THREE.MeshStandardMaterial({ color: 0x96928a, roughness: 0.91, metalness: 0.02 });
+function addPlane(w, h, pos, n) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), stoneMat);
+  m.position.set(...pos);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(...n));
+  m.receiveShadow = true;
+  scene.add(m);
+  return m;
+}
+addPlane(64, 64, [0, 0, 0], [0, 1, 0]); // floor
+addPlane(50, 16, [9, 8, 0], [0, 0, 1]); // right/back wall (CODER)
+const th = 38 * Math.PI / 180;
+addPlane(40, 16, [-8 * Math.sin(th), 8, 8 * Math.cos(th)], [Math.cos(th), 0, Math.sin(th)]); // left wall (AGENT)
+
+// Spotlights (exact Fable -> Sol geometry)
+const D = P.D, nTilt = Math.hypot(1, P.tilt);
+const lightPos = {
+  R: [P.c[0], P.c[1], P.c[2] + D],
+  L: [P.c[0] + D, P.c[1], P.c[2]],
+  T: [P.c[0], P.c[1] + D / nTilt, P.c[2] - D * P.tilt / nTilt],
+};
+for (const [key, color, intensity] of [['R', 0xffe0b3, 4.5], ['L', 0xcadfff, 4.2], ['T', 0xffe7c7, 4.4]]) {
+  const l = new THREE.SpotLight(color, intensity, 0, 0.017, 0.25, 0);
+  l.position.set(...lightPos[key]);
+  l.target.position.copy(centerVec);
+  scene.add(l, l.target);
+  l.castShadow = true;
+  l.shadow.mapSize.set(4096, 4096);
+  l.shadow.camera.near = 380;
+  l.shadow.camera.far = 430;
+  l.shadow.bias = -0.000008;
+  l.shadow.normalBias = 0.001;
+}
+
+// Materials
+const matBase = new THREE.MeshStandardMaterial({ color: 0x77503a, metalness: 0.72, roughness: 0.29 });
+const matSelected = new THREE.MeshStandardMaterial({
+  color: 0xa46d43, metalness: 0.72, roughness: 0.24,
+  emissive: 0x6b3f12, emissiveIntensity: 0.55
+});
+const matLocked = new THREE.MeshStandardMaterial({
+  color: 0x8e6442, metalness: 0.78, roughness: 0.23,
+  emissive: 0x261808, emissiveIntensity: 0.22
+});
+const matHint = new THREE.MeshStandardMaterial({
+  color: 0xc28a4e, metalness: 0.65, roughness: 0.22,
+  emissive: 0x996018, emissiveIntensity: 0.8
+});
+
+// Selection Ring Gizmo (on piece's horizontal plane)
+const gizmoGroup = new THREE.Group();
+gizmoGroup.visible = false;
+scene.add(gizmoGroup);
+
+const ringGeo = new THREE.RingGeometry(0.62, 0.68, 48);
+ringGeo.rotateX(-Math.PI / 2);
+const ringMat = new THREE.MeshBasicMaterial({
+  color: 0xe8b068, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthTest: false
+});
+const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+gizmoGroup.add(ringMesh);
+
+// Small tick showing current 0-heading on the ring
+const tickGeo = new THREE.BoxGeometry(0.06, 0.02, 0.22);
+const tickMesh = new THREE.Mesh(tickGeo, new THREE.MeshBasicMaterial({ color: 0xfff1d6, depthTest: false }));
+tickMesh.position.set(0, 0, -0.68);
+gizmoGroup.add(tickMesh);
+
+// Floor projection ring under selected piece
+const floorRingGeo = new THREE.RingGeometry(0.45, 0.5, 36);
+floorRingGeo.rotateX(-Math.PI / 2);
+const floorRing = new THREE.Mesh(
+  floorRingGeo,
+  new THREE.MeshBasicMaterial({ color: 0xe8b068, transparent: true, opacity: 0.35, side: THREE.DoubleSide })
+);
+floorRing.position.y = 0.015;
+floorRing.visible = false;
+scene.add(floorRing);
+
+// ============================================================
+// 4. Puzzle State & Piece Management
+// ============================================================
+let rawParts = [];
+let pieces = [];
+let puzzleRoot = new THREE.Group();
+let guidesRoot = new THREE.Group();
+scene.add(puzzleRoot);
+scene.add(guidesRoot);
+
+let gameMode = 'assemble'; // 'assemble' | 'twist'
+let pieceCount = 5;
+let showGuides = true;
+let wordsRevealed = false;
+let selectedPiece = null;
+let hoveredPiece = null;
+let startTime = performance.now();
+let solved = false;
+let hintPiece = null;
+let hintUntil = 0;
+
+// Camera animation state
+let camAnim = null;
+function moveCameraTo(key) {
+  const preset = CAM_PRESETS[key];
+  if (!preset) return;
+  camAnim = {
+    startPos: camera.position.clone(),
+    endPos: preset.pos.clone(),
+    startTarget: controls.target.clone(),
+    endTarget: preset.target.clone(),
+    t: 0
+  };
+  document.querySelectorAll('[data-cam]').forEach(b => b.classList.toggle('active', b.dataset.cam === key));
+}
+
+function normalizeAngle(a) {
+  let r = ((a + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+  return r;
+}
+
+function buildPuzzle() {
+  // Clear old
+  while (puzzleRoot.children.length) puzzleRoot.remove(puzzleRoot.children[0]);
+  while (guidesRoot.children.length) guidesRoot.remove(guidesRoot.children[0]);
+  pieces = [];
+  selectedPiece = null;
+  hoveredPiece = null;
+  hintPiece = null;
+  solved = false;
+  startTime = performance.now();
+  gizmoGroup.visible = false;
+  floorRing.visible = false;
+  document.getElementById('solved-banner').classList.remove('show');
+
+  const clusters = clusterParts(rawParts, pieceCount);
+
+  clusters.forEach((cluster, idx) => {
+    // Weighted centroid in sculpture-local space
+    let sx = 0, sy = 0, sz = 0, total = 0, topY = -Infinity;
+    for (const rp of cluster) {
+      sx += rp.centroid.x * rp.count;
+      sy += rp.centroid.y * rp.count;
+      sz += rp.centroid.z * rp.count;
+      total += rp.count;
+      if (rp.anchor.y > topY) topY = rp.anchor.y;
+    }
+    const localCenter = new THREE.Vector3(sx / total, sy / total, sz / total);
+    const homePos = localCenter.clone().add(centerVec);
+
+    const group = new THREE.Group();
+    group.position.copy(homePos);
+
+    const meshes = [];
+    for (const rp of cluster) {
+      const m = new THREE.Mesh(rp.geometry, matBase);
+      m.position.copy(localCenter).negate();
+      m.castShadow = true;
+      m.receiveShadow = true;
+      m.userData.pieceIndex = idx;
+      group.add(m);
+      meshes.push(m);
+    }
+
+    // Hanging wire attached to piece
+    const wireGeo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(0, topY - localCenter.y, 0),
+      new THREE.Vector3(0, 12.5 - homePos.y, 0)
+    ]);
+    const wireMat = new THREE.LineBasicMaterial({ color: 0xb3a58f, transparent: true, opacity: 0.35 });
+    const wire = new THREE.Line(wireGeo, wireMat);
+    group.add(wire);
+
+    puzzleRoot.add(group);
+
+    // Target Guide (faint vertical pin + floor dot at homePos)
+    const guideGroup = new THREE.Group();
+    const gLineGeo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(homePos.x, 0.02, homePos.z),
+      new THREE.Vector3(homePos.x, 12.5, homePos.z)
+    ]);
+    const gLineMat = new THREE.LineBasicMaterial({ color: 0xe8b068, transparent: true, opacity: 0.22 });
+    const gLine = new THREE.Line(gLineGeo, gLineMat);
+    guideGroup.add(gLine);
+
+    const pinGeo = new THREE.SphereGeometry(0.065, 14, 14);
+    const pinMat = new THREE.MeshBasicMaterial({ color: 0xe8b068, transparent: true, opacity: 0.55 });
+    const pin = new THREE.Mesh(pinGeo, pinMat);
+    pin.position.copy(homePos);
+    guideGroup.add(pin);
+
+    const dotGeo = new THREE.CircleGeometry(0.14, 20);
+    dotGeo.rotateX(-Math.PI / 2);
+    const dot = new THREE.Mesh(dotGeo, new THREE.MeshBasicMaterial({ color: 0xe8b068, transparent: true, opacity: 0.25 }));
+    dot.position.set(homePos.x, 0.012, homePos.z);
+    guideGroup.add(dot);
+
+    guidesRoot.add(guideGroup);
+
+    pieces.push({
+      index: idx,
+      group,
+      meshes,
+      wire,
+      wireMat,
+      guideGroup,
+      gLineMat,
+      pinMat,
+      homePos,
+      targetPos: homePos.clone(),
+      targetRotY: 0,
+      locked: false,
+      flashUntil: 0,
+    });
+  });
+
+  scramblePieces();
+  updateUI();
+}
+
+function scramblePieces() {
+  const n = pieces.length;
+  // Deterministic-feeling nicely spaced staging positions in front/sides of sculpture
+  const indices = pieces.map((_, i) => i);
+  for (let i = indices.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [indices[i], indices[j]] = [indices[j], indices[i]];
+  }
+
+  pieces.forEach((p, i) => {
+    p.locked = false;
+    p.flashUntil = 0;
+
+    // Random non-zero multiple of 90 deg (90°, 180°, or 270°)
+    const stepChoice = [1, 2, 3][Math.floor(Math.random() * 3)];
+    p.targetRotY = normalizeAngle((stepChoice * 90) * Math.PI / 180);
+    p.group.rotation.y = p.targetRotY;
+
+    if (gameMode === 'assemble') {
+      const slot = indices[i];
+      const frac = n > 1 ? slot / (n - 1) : 0.5;
+      // Spread pieces in a clean staging zone around the sculpture without colliding with walls
+      const row = slot % 2;
+      const x = 0.2 + frac * 6.4 + (Math.random() - 0.5) * 0.35;
+      const z = 8.4 + row * 1.45 + (Math.random() - 0.5) * 0.3;
+      p.targetPos.set(x, p.homePos.y, z);
+      p.group.position.copy(p.targetPos);
+    } else {
+      p.targetPos.copy(p.homePos);
+      p.group.position.copy(p.homePos);
+    }
+
+    p.guideGroup.visible = showGuides && gameMode === 'assemble';
+    setPieceMaterial(p, matBase);
+    p.wireMat.opacity = 0.32;
+  });
+
+  selectedPiece = null;
+  solved = false;
+  startTime = performance.now();
+  document.getElementById('solved-banner').classList.remove('show');
+  updateUI();
+}
+
+function setPieceMaterial(p, mat) {
+  for (const m of p.meshes) m.material = mat;
+}
+
+function selectPiece(p) {
+  if (selectedPiece === p) return;
+  if (selectedPiece && !selectedPiece.locked) {
+    setPieceMaterial(selectedPiece, matBase);
+  }
+  selectedPiece = p && !p.locked ? p : null;
+  if (selectedPiece) {
+    setPieceMaterial(selectedPiece, matSelected);
+    playClickSound();
+  }
+  updateUI();
+}
+
+function rotateSelected(deltaDeg) {
+  if (!selectedPiece || selectedPiece.locked) return;
+  const snapped = Math.round((selectedPiece.targetRotY * 180 / Math.PI + deltaDeg) / 90) * 90;
+  selectedPiece.targetRotY = normalizeAngle(snapped * Math.PI / 180);
+  playClickSound();
+  checkSnap(selectedPiece);
+  updateUI();
+}
+
+function checkSnap(p) {
+  if (p.locked) return false;
+  const distXZ = Math.hypot(p.targetPos.x - p.homePos.x, p.targetPos.z - p.homePos.z);
+  const angleErr = Math.abs(normalizeAngle(p.targetRotY));
+  const posTol = gameMode === 'assemble' ? 0.42 : 99;
+  const angTol = 6 * Math.PI / 180;
+
+  if (distXZ <= posTol && angleErr <= angTol) {
+    p.locked = true;
+    p.targetPos.copy(p.homePos);
+    p.targetRotY = 0;
+    p.flashUntil = performance.now() + 650;
+    p.guideGroup.visible = false;
+    p.wireMat.opacity = 0.55;
+    setPieceMaterial(p, matLocked);
+    if (selectedPiece === p) selectedPiece = null;
+
+    const lockedCount = pieces.filter(x => x.locked).length;
+    playLockSound(lockedCount);
+
+    if (lockedCount === pieces.length && !solved) {
+      onSolved();
+    }
+    updateUI();
+    return true;
+  }
+  return false;
+}
+
+function onSolved() {
+  solved = true;
+  wordsRevealed = true;
+  playSolvedChord();
+  const secs = Math.max(1, Math.round((performance.now() - startTime) / 1000));
+  const mm = Math.floor(secs / 60), ss = String(secs % 60).padStart(2, '0');
+  document.getElementById('solved-stats').textContent =
+    `${pieceCount} pieces (${gameMode === 'assemble' ? 'Assemble' : 'Twist'}) · Solved in ${mm}:${ss}`;
+  const nextBtn = document.getElementById('btn-next');
+  if (pieceCount === 5) nextBtn.textContent = 'Try 10 Pieces';
+  else if (pieceCount === 10) nextBtn.textContent = 'Try 15 Pieces';
+  else nextBtn.textContent = 'Play Again';
+
+  moveCameraTo('gallery');
+  setTimeout(() => {
+    if (solved) document.getElementById('solved-banner').classList.add('show');
+  }, 550);
+  updateUI();
+}
+
+function updateUI() {
+  const lockedCount = pieces.filter(p => p.locked).length;
+  const prog = document.getElementById('progress');
+  prog.textContent = `${lockedCount} / ${pieces.length}`;
+  prog.classList.toggle('done', lockedCount === pieces.length && pieces.length > 0);
+
+  const pc = document.getElementById('piece-controls');
+  if (selectedPiece && !selectedPiece.locked) {
+    pc.classList.remove('hidden');
+    const deg = Math.round(((selectedPiece.targetRotY * 180 / Math.PI) % 360 + 360) % 360);
+    document.getElementById('angle-readout').textContent = `${deg}°`;
+  } else {
+    pc.classList.add('hidden');
+  }
+
+  document.getElementById('words-text').innerHTML = wordsRevealed
+    ? '<strong>HAPPY</strong> · <strong>AGENT</strong> · <strong>CODER</strong>'
+    : '????? · ????? · ?????';
+
+  const help = document.getElementById('help-strip');
+  help.textContent = gameMode === 'assemble'
+    ? 'Drag piece to move · Scroll or Q/E to rotate 90° · Drag background to orbit'
+    : 'Click/drag piece or press Q/E to rotate 90° · Drag background to orbit';
+
+  document.getElementById('btn-guides').classList.toggle('active', showGuides);
+  document.getElementById('btn-guides').disabled = gameMode !== 'assemble';
+  document.getElementById('mode-assemble').classList.toggle('active', gameMode === 'assemble');
+  document.getElementById('mode-twist').classList.toggle('active', gameMode === 'twist');
+  document.querySelectorAll('[data-count]').forEach(b => {
+    b.classList.toggle('active', Number(b.dataset.count) === pieceCount);
+  });
+}
+
+// ============================================================
+// 5. Pointer & Keyboard Interactions
+// ============================================================
+const raycaster = new THREE.Raycaster();
+const pointerNDC = new THREE.Vector2();
+const dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const dragHit = new THREE.Vector3();
+const dragOffset = new THREE.Vector3();
+
+let dragState = null; // { type: 'move' | 'twist', piece, startX, startRotY }
+
+function updatePointerNDC(e) {
+  const rect = renderer.domElement.getBoundingClientRect();
+  pointerNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  pointerNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+}
+
+function pickPiece(e) {
+  updatePointerNDC(e);
+  raycaster.setFromCamera(pointerNDC, camera);
+  const targets = [];
+  for (const p of pieces) {
+    if (!p.locked) targets.push(...p.meshes);
+  }
+  const hits = raycaster.intersectObjects(targets, false);
+  if (hits.length > 0) {
+    return pieces[hits[0].object.userData.pieceIndex];
+  }
+  return null;
+}
+
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  camAnim = null;
+
+  const hit = pickPiece(e);
+  if (hit) {
+    selectPiece(hit);
+    controls.enabled = false;
+    renderer.domElement.classList.add('dragging');
+    renderer.domElement.setPointerCapture(e.pointerId);
+
+    if (gameMode === 'twist' || e.shiftKey) {
+      dragState = { type: 'twist', piece: hit, startX: e.clientX, startRotY: hit.targetRotY };
+    } else {
+      dragPlane.set(new THREE.Vector3(0, 1, 0), -hit.homePos.y);
+      raycaster.setFromCamera(pointerNDC, camera);
+      if (raycaster.ray.intersectPlane(dragPlane, dragHit)) {
+        dragOffset.copy(hit.targetPos).sub(dragHit);
+      } else {
+        dragOffset.set(0, 0, 0);
+      }
+      dragState = { type: 'move', piece: hit };
+    }
+  } else {
+    // Clicking empty space deselects and lets OrbitControls orbit
+    selectPiece(null);
+  }
+});
+
+renderer.domElement.addEventListener('pointermove', (e) => {
+  if (dragState) {
+    const p = dragState.piece;
+    if (dragState.type === 'twist') {
+      const dx = e.clientX - dragState.startX;
+      const quarterTurns = Math.round(dx / 65);
+      const nextRot = normalizeAngle(dragState.startRotY + quarterTurns * (Math.PI / 2));
+      if (Math.abs(normalizeAngle(nextRot - p.targetRotY)) > 0.01) {
+        p.targetRotY = nextRot;
+        playClickSound();
+        updateUI();
+        checkSnap(p);
+        if (p.locked) endDrag(e);
+      }
+    } else {
+      updatePointerNDC(e);
+      raycaster.setFromCamera(pointerNDC, camera);
+      if (raycaster.ray.intersectPlane(dragPlane, dragHit)) {
+        const nx = THREE.MathUtils.clamp(dragHit.x + dragOffset.x, -1.8, 9.0);
+        const nz = THREE.MathUtils.clamp(dragHit.z + dragOffset.z, 1.4, 12.2);
+        p.targetPos.set(nx, p.homePos.y, nz);
+        if (checkSnap(p)) endDrag(e);
+      }
+    }
+    return;
+  }
+
+  // Hover feedback
+  const hit = pickPiece(e);
+  hoveredPiece = hit;
+  renderer.domElement.classList.toggle('hover-piece', !!hit);
+});
+
+function endDrag(e) {
+  if (!dragState) return;
+  const p = dragState.piece;
+  dragState = null;
+  controls.enabled = true;
+  renderer.domElement.classList.remove('dragging');
+  try { renderer.domElement.releasePointerCapture(e.pointerId); } catch {}
+  checkSnap(p);
+}
+
+renderer.domElement.addEventListener('pointerup', endDrag);
+renderer.domElement.addEventListener('pointercancel', endDrag);
+
+// Wheel rotates selected piece in 90° steps (debounced for trackpads)
+let lastWheelRot = 0;
+renderer.domElement.addEventListener('wheel', (e) => {
+  if (selectedPiece && !selectedPiece.locked) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const now = performance.now();
+    if (now - lastWheelRot < 160 || Math.abs(e.deltaY) < 4) return;
+    lastWheelRot = now;
+    const dir = e.deltaY > 0 ? 1 : -1;
+    rotateSelected(dir * 90);
+  }
+}, { passive: false, capture: true });
+
+// Keyboard shortcuts
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'q' || e.key === 'Q' || e.key === 'ArrowLeft') rotateSelected(-90);
+  else if (e.key === 'e' || e.key === 'E' || e.key === 'ArrowRight') rotateSelected(90);
+  else if (e.key === '1') moveCameraTo('gallery');
+  else if (e.key === '2') moveCameraTo('floor');
+  else if (e.key === '3') moveCameraTo('left');
+  else if (e.key === '4') moveCameraTo('right');
+  else if (e.key === 'Escape') selectPiece(null);
+});
+
+// UI Button Handlers
+document.getElementById('mode-assemble').onclick = () => {
+  if (gameMode === 'assemble') return;
+  gameMode = 'assemble';
+  scramblePieces();
+};
+document.getElementById('mode-twist').onclick = () => {
+  if (gameMode === 'twist') return;
+  gameMode = 'twist';
+  scramblePieces();
+};
+document.querySelectorAll('[data-count]').forEach(btn => {
+  btn.onclick = () => {
+    const c = Number(btn.dataset.count);
+    if (c === pieceCount) return;
+    pieceCount = c;
+    buildPuzzle();
+  };
+});
+document.getElementById('btn-guides').onclick = () => {
+  showGuides = !showGuides;
+  pieces.forEach(p => { p.guideGroup.visible = showGuides && gameMode === 'assemble' && !p.locked; });
+  updateUI();
+};
+document.getElementById('btn-hint').onclick = () => {
+  const unsolved = pieces.filter(p => !p.locked);
+  if (!unsolved.length) return;
+  const pick = selectedPiece || unsolved[0];
+  selectPiece(pick);
+  hintPiece = pick;
+  hintUntil = performance.now() + 3000;
+  if (gameMode === 'assemble') pick.guideGroup.visible = true;
+};
+document.getElementById('btn-reset').onclick = () => scramblePieces();
+document.getElementById('btn-rot-l').onclick = () => rotateSelected(-90);
+document.getElementById('btn-rot-r').onclick = () => rotateSelected(90);
+document.getElementById('words-pill').onclick = () => {
+  wordsRevealed = !wordsRevealed;
+  updateUI();
+};
+document.querySelectorAll('[data-cam]').forEach(btn => {
+  btn.onclick = () => moveCameraTo(btn.dataset.cam);
+});
+document.getElementById('btn-admire').onclick = () => {
+  document.getElementById('solved-banner').classList.remove('show');
+};
+document.getElementById('btn-next').onclick = () => {
+  if (pieceCount === 5) pieceCount = 10;
+  else if (pieceCount === 10) pieceCount = 15;
+  buildPuzzle();
+};
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ============================================================
+// 6. Main Loop & Boot
+// ============================================================
+function animate(now) {
+  requestAnimationFrame(animate);
+
+  // Smooth camera transitions
+  if (camAnim) {
+    camAnim.t = Math.min(1, camAnim.t + 0.06);
+    const e = 1 - Math.pow(1 - camAnim.t, 3);
+    camera.position.lerpVectors(camAnim.startPos, camAnim.endPos, e);
+    controls.target.lerpVectors(camAnim.startTarget, camAnim.endTarget, e);
+    if (camAnim.t >= 1) camAnim = null;
+  }
+  controls.update();
+
+  // Smooth piece interpolation + highlight pulses
+  for (const p of pieces) {
+    p.group.position.lerp(p.targetPos, 0.22);
+    const dRot = normalizeAngle(p.targetRotY - p.group.rotation.y);
+    p.group.rotation.y = normalizeAngle(p.group.rotation.y + dRot * 0.24);
+
+    if (hintPiece === p && now < hintUntil && !p.locked) {
+      const pulse = 0.5 + 0.5 * Math.sin(now * 0.012);
+      p.gLineMat.opacity = 0.35 + pulse * 0.6;
+      p.pinMat.opacity = 0.45 + pulse * 0.55;
+      setPieceMaterial(p, pulse > 0.5 ? matHint : matSelected);
+    } else if (hintPiece === p && now >= hintUntil) {
+      hintPiece = null;
+      p.gLineMat.opacity = 0.22;
+      p.pinMat.opacity = 0.55;
+      if (!p.locked) setPieceMaterial(p, selectedPiece === p ? matSelected : matBase);
+    }
+  }
+
+  // Gizmo follows selected piece
+  if (selectedPiece && !selectedPiece.locked) {
+    gizmoGroup.visible = true;
+    gizmoGroup.position.copy(selectedPiece.group.position);
+    gizmoGroup.rotation.y = selectedPiece.group.rotation.y;
+    floorRing.visible = true;
+    floorRing.position.x = selectedPiece.group.position.x;
+    floorRing.position.z = selectedPiece.group.position.z;
+
+    const distXZ = Math.hypot(
+      selectedPiece.targetPos.x - selectedPiece.homePos.x,
+      selectedPiece.targetPos.z - selectedPiece.homePos.z
+    );
+    const inSlot = gameMode === 'assemble' && distXZ <= 0.42;
+    ringMat.color.setHex(inSlot ? 0x7bd89b : 0xe8b068);
+    floorRing.material.color.setHex(inSlot ? 0x7bd89b : 0xe8b068);
+  } else {
+    gizmoGroup.visible = false;
+    floorRing.visible = false;
+  }
+
+  renderer.render(scene, camera);
+}
+
+// Boot asynchronously so loader paints first
+requestAnimationFrame(() => {
+  setTimeout(() => {
+    rawParts = generateRawParts();
+    buildPuzzle();
+    const loader = document.getElementById('loader');
+    loader.classList.add('fade');
+    setTimeout(() => loader.remove(), 350);
+    requestAnimationFrame(animate);
+  }, 40);
+});
+</script>
+</body>
+</html>
