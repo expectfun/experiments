@@ -153,6 +153,7 @@
     transition: opacity .3s;
   }
   #dock[hidden] { display: flex !important; opacity: 0; pointer-events: none }
+  #dock[data-mode="write"] .for-received, #dock[data-mode="received"] .for-write { display: none }
   #dock .hint { color: var(--soft); padding: 0 8px 0 10px }
   #dock button {
     all: unset; cursor: pointer; height: 28px; padding: 0 13px; border-radius: 14px;
@@ -164,9 +165,6 @@
   #dock button:disabled { opacity: .35; cursor: default; background: rgba(255, 255, 255, .06) }
   #dock button.primary { color: #1a120b; background: var(--amber); border-color: var(--amber) }
   #dock button.primary:hover { background: #ffc27a }
-  #dock[data-mode="write"] :is(.for-preview, .for-received),
-  #dock[data-mode="preview"] :is(.for-write, .for-received),
-  #dock[data-mode="received"] :is(.for-write, .for-preview) { display: none }
 
   /* Share: the words the link will wear, then how to send it */
   #sharePanel {
@@ -265,9 +263,7 @@
   <span class="hint for-write">Write or draw on the glass</span>
   <button class="for-write" data-act="undo">Undo</button>
   <button class="for-write" data-act="clear">Clear</button>
-  <button class="for-write primary" data-act="done">Done</button>
-  <button class="for-preview" data-act="edit">Edit</button>
-  <button class="for-preview primary" data-act="share">Share</button>
+  <button class="for-write primary" data-act="share">Share</button>
   <button class="for-received" data-act="own">Write your own</button>
 </div>
 <div id="sharePanel" class="glass" role="dialog" aria-label="Share the message">
@@ -900,8 +896,9 @@ addEventListener('keydown', (e) => {
   if (e.target === loopSelect || e.target.tagName === 'INPUT') return;   // typing the link text
   if (msg.mode === 'write') {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
-    if (e.key === 'Escape') { finishWrite(); return; }
+    if (e.key === 'Escape') { exitWrite(); return; }
   }
+  if (msg.sharing && e.key === 'Escape') { closeShare(); return; }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === 'd' || e.key === 'D') setDay(1 - state.day);
   if (e.key === 'l' || e.key === 'L') {
@@ -928,6 +925,7 @@ const msg = {
   data: null,         // the decoded message being played
   play: null,         // its timeline, fitted to this screen
   received: false,    // opened from someone's link
+  sharing: false,     // the writer's share panel is open, the replay behind it
 };
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -1112,13 +1110,17 @@ const dock = document.getElementById('dock');
 const pen = document.getElementById('pen');
 const rotateHint = document.getElementById('rotate');
 const toastEl = document.getElementById('toast');
+// The bar shows the writing tools while writing, and while the writer is
+// sharing (the replay behind the share panel); a received message gets
+// "Write your own".
 function syncDock() {
-  if (msg.mode !== 'play' || msg.received) document.getElementById('sharePanel').classList.remove('open');
+  const writing = msg.mode === 'write' || msg.sharing;
+  if (!msg.sharing) document.getElementById('sharePanel').classList.remove('open');
   dock.hidden = msg.mode === 'idle';
-  dock.dataset.mode = msg.mode === 'write' ? 'write' : msg.received ? 'received' : 'preview';
-  pen.setAttribute('aria-pressed', String(msg.mode === 'write'));
-  for (const b of dock.querySelectorAll('[data-act="undo"], [data-act="clear"]')) b.disabled = !msg.own.length;
-  rotateHint.hidden = !(msg.mode === 'play' && msg.play && msg.play.scale < .75 && w < h);
+  dock.dataset.mode = writing ? 'write' : 'received';
+  pen.setAttribute('aria-pressed', String(writing));
+  for (const b of dock.querySelectorAll('.for-write[data-act]')) b.disabled = !msg.own.length;
+  rotateHint.hidden = !(msg.mode === 'play' && !msg.sharing && msg.play && msg.play.scale < .75 && w < h);
 }
 let toastTimer;
 function toast(text) {
@@ -1131,11 +1133,22 @@ function toast(text) {
 function enterWrite(fresh) {
   if (fresh) msg.own = [];
   msg.mode = 'write';
+  msg.sharing = false;
   msg.play = null;
   msg.received = false;
   redrawOwn();
   syncDock();
 }
+// Leave writing without sharing: the strokes stay on the glass and fog
+// over; the pen brings them back.
+function exitWrite() {
+  msg.mode = 'idle';
+  msg.sharing = false;
+  msg.play = null;
+  history.replaceState(null, '', location.pathname + location.search);
+  syncDock();
+}
+// ?demo plays a message as it would be received
 async function finishWrite() {
   if (!msg.own.length) {
     msg.mode = 'idle';
@@ -1196,11 +1209,15 @@ function showPreview() {
 }
 linkText.addEventListener('input', showPreview);
 
+// Share goes straight from writing to the panel, and behind it the glass
+// replays the message as the recipient will see it. Closing the panel goes
+// back to writing, strokes and all.
 async function openShare() {
-  if (!msg.received) {
-    // day, night and the loop may have changed since; take them as they are now
-    history.replaceState(null, '', '#m=' + await encodeMessage(msg.own));
-  }
+  if (!msg.own.length) return;
+  const code = await encodeMessage(msg.own);
+  history.replaceState(null, '', '#m=' + code);
+  msg.sharing = true;
+  await startPlay(code);
   shareUrl = location.href;
   showPreview();
   sharePanel.classList.add('open');
@@ -1209,8 +1226,9 @@ async function openShare() {
 }
 function closeShare() {
   sharePanel.classList.remove('open');
-  syncDock();
   if (document.activeElement === linkText) linkText.blur();
+  if (msg.sharing) enterWrite(false);
+  else syncDock();
 }
 
 // Puts both forms on the clipboard: the words as a link for apps that take
@@ -1247,7 +1265,6 @@ sharePanel.addEventListener('click', async (e) => {
       await copy(forms.html, forms.plain);
       toast('Link copied');
     }
-    closeShare();
   } catch (err) {
     if (err.name === 'AbortError') return;
     prompt('Copy this link', shareUrl);
@@ -1266,13 +1283,11 @@ dock.addEventListener('click', (e) => {
   if (act !== 'share') closeShare();
   if (act === 'undo') undo();
   if (act === 'clear') { msg.own = []; redrawOwn(); syncDock(); }
-  if (act === 'done') finishWrite();
-  if (act === 'edit') enterWrite(false);
-  if (act === 'share') sharePanel.classList.contains('open') ? closeShare() : openShare();
+  if (act === 'share') msg.sharing ? closeShare() : openShare();
   if (act === 'own') { history.replaceState(null, '', location.pathname + location.search); enterWrite(true); }
 });
 pen.addEventListener('click', () => {
-  if (msg.mode === 'write') finishWrite();
+  if (msg.mode === 'write' || msg.sharing) exitWrite();
   else enterWrite(msg.received);
 });
 
@@ -1284,6 +1299,7 @@ const toGlass = (e) => {
 };
 let wiping = null;
 canvas.addEventListener('pointerdown', (e) => {
+  if (msg.sharing) return;                   // this tap closes the share panel instead
   wiping = toGlass(e);
   const writing = msg.mode === 'write';
   if (writing) { msg.cur = [[...wiping, e.timeStamp]]; msg.own.push(msg.cur); }
@@ -1369,13 +1385,14 @@ if (fixedTime !== null) {
     } else {
       await openLink();
     }
+    if (params.has('linktext')) linkText.value = params.get('linktext');
+    if (params.has('share')) await openShare();
+    if (params.has('closeshare')) closeShare();
     if (msg.mode === 'play') {
       msg.play.t0 = 0;
       const until = parseFloat(params.get('msgt') || '0');
       for (let s = 0; s <= until + 1e-6; s += 1 / 30) advanceFog(playTick(s * 1000) / 30);
     }
-    if (params.has('linktext')) linkText.value = params.get('linktext');
-    if (params.has('share')) await openShare();
     if (!params.has('panel')) { dock.hidden = true; rotateHint.hidden = true; }
     draw(time);
     document.title += ' (ready)';
