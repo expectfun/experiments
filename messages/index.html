@@ -168,6 +168,35 @@
   #dock[data-mode="preview"] :is(.for-write, .for-received),
   #dock[data-mode="received"] :is(.for-write, .for-preview) { display: none }
 
+  /* Share: the words the link will wear, then how to send it */
+  #sharePanel {
+    position: fixed; left: 50%; bottom: calc(max(18px, env(safe-area-inset-bottom)) + 52px);
+    transform: translate(-50%, 6px); width: min(92vw, 360px); padding: 14px; border-radius: 16px;
+    display: grid; gap: 12px; opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s;
+  }
+  #sharePanel.open { opacity: 1; transform: translate(-50%, 0); pointer-events: auto }
+  #sharePanel label { color: var(--soft); letter-spacing: .08em; text-transform: uppercase; font-size: 10.5px }
+  #linkText {
+    all: unset; display: block; box-sizing: border-box; width: 100%; margin-top: 7px; padding: 9px 11px;
+    font: 500 15px/1.3 ui-sans-serif, -apple-system, "Segoe UI", sans-serif; color: var(--amber);
+    text-transform: none; letter-spacing: normal;
+    text-decoration: underline; text-decoration-color: rgba(255, 179, 92, .45); text-underline-offset: 3px;
+    background: rgba(0, 0, 0, .25); border: 1px solid var(--edge); border-radius: 9px; cursor: text;
+  }
+  #linkText:focus { border-color: rgba(255, 179, 92, .55) }
+  #linkText::placeholder { color: rgba(255, 179, 92, .4) }
+  #sharePanel .note { color: var(--soft); font-size: 11px; line-height: 1.45; margin: 0 }
+  #sharePanel .row { display: flex; gap: 6px; flex-wrap: wrap }
+  #sharePanel button {
+    all: unset; cursor: pointer; flex: 1; text-align: center; height: 30px; padding: 0 12px; border-radius: 15px;
+    color: var(--ink); background: rgba(255, 255, 255, .06); border: 1px solid var(--edge); white-space: nowrap;
+  }
+  #sharePanel button:hover { background: rgba(255, 255, 255, .13) }
+  #sharePanel button:focus-visible { outline: 1px solid var(--amber); outline-offset: 2px }
+  #sharePanel button.primary { color: #1a120b; background: var(--amber); border-color: var(--amber) }
+  #sharePanel button.primary:hover { background: #ffc27a }
+  #sharePanel button[hidden] { display: none }
+
   #rotate {
     position: fixed; left: 50%; bottom: calc(max(18px, env(safe-area-inset-bottom)) + 52px);
     transform: translateX(-50%); display: flex; align-items: center; gap: 9px; padding: 8px 14px 8px 10px;
@@ -232,6 +261,17 @@
   <button class="for-preview" data-act="edit">Edit</button>
   <button class="for-preview primary" data-act="share">Share</button>
   <button class="for-received" data-act="own">Write your own</button>
+</div>
+<div id="sharePanel" class="glass" role="dialog" aria-label="Share the message">
+  <label>Link text
+    <input id="linkText" maxlength="80" spellcheck="false" autocomplete="off" placeholder="a message for you">
+  </label>
+  <p class="note">“Copy text link” pastes these words as a link in email, notes, Slack and the like. Apps that take plain text get the full address instead.</p>
+  <div class="row">
+    <button data-share="system" hidden>Share…</button>
+    <button data-share="plain">Copy link</button>
+    <button data-share="rich" class="primary">Copy text link</button>
+  </div>
 </div>
 <div id="rotate" class="glass" hidden>
   <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="4.5" y="1.5" width="7" height="13" rx="1.6"/><path d="M7 12.3h2" stroke-linecap="round"/></svg>
@@ -849,7 +889,7 @@ function setDay(day) { state.day = day; syncPanel(); }
 lightSwitch.addEventListener('click', () => setDay(1 - state.day));
 loopSelect.addEventListener('change', () => { setLoop(+loopSelect.value); loopSelect.blur(); });
 addEventListener('keydown', (e) => {
-  if (e.target === loopSelect) return;
+  if (e.target === loopSelect || e.target.tagName === 'INPUT') return;   // typing the link text
   if (msg.mode === 'write') {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
     if (e.key === 'Escape') { finishWrite(); return; }
@@ -1065,6 +1105,7 @@ const pen = document.getElementById('pen');
 const rotateHint = document.getElementById('rotate');
 const toastEl = document.getElementById('toast');
 function syncDock() {
+  if (msg.mode !== 'play' || msg.received) document.getElementById('sharePanel').classList.remove('open');
   dock.hidden = msg.mode === 'idle';
   dock.dataset.mode = msg.mode === 'write' ? 'write' : msg.received ? 'received' : 'preview';
   pen.setAttribute('aria-pressed', String(msg.mode === 'write'));
@@ -1111,25 +1152,98 @@ async function startPlay(code) {
 }
 function undo() { msg.own.pop(); redrawOwn(); syncDock(); }
 
-async function share() {
+// Sharing. The link is made when the panel opens, so copying can happen
+// straight from the click: browsers only let a page write to the clipboard
+// while the click that asked for it is still going on.
+const sharePanel = document.getElementById('sharePanel');
+const linkText = document.getElementById('linkText');
+const systemShare = sharePanel.querySelector('[data-share="system"]');
+const onPhone = !!navigator.share && matchMedia('(pointer: coarse)').matches;
+systemShare.hidden = !onPhone;
+if (onPhone) {                               // the system sheet suits messengers best
+  systemShare.classList.add('primary');
+  sharePanel.querySelector('[data-share="rich"]').classList.remove('primary');
+}
+linkText.value = localStorage.getItem('messages.linkText') || '';
+let shareUrl = '';
+
+async function openShare() {
   if (!msg.received) {
     // day, night and the loop may have changed since; take them as they are now
     history.replaceState(null, '', '#m=' + await encodeMessage(msg.own));
   }
-  const url = location.href;
-  if (navigator.share && matchMedia('(pointer: coarse)').matches) {
-    try { await navigator.share({ url, title: 'Messages' }); return; } catch (e) { if (e.name === 'AbortError') return; }
-  }
-  try { await navigator.clipboard.writeText(url); toast('Link copied'); } catch { prompt('Copy this link', url); }
+  shareUrl = location.href;
+  sharePanel.classList.add('open');
+  rotateHint.hidden = true;                  // the panel takes its place
+  if (!onPhone) linkText.focus();
 }
+function closeShare() {
+  sharePanel.classList.remove('open');
+  syncDock();
+  if (document.activeElement === linkText) linkText.blur();
+}
+
+// Puts both forms on the clipboard: the words as a link for apps that take
+// rich text, the bare address for the rest.
+function copy(html, plain) {
+  let done = false;
+  const onCopy = (e) => {
+    if (html) e.clipboardData.setData('text/html', html);
+    e.clipboardData.setData('text/plain', plain);
+    e.preventDefault();
+    done = true;
+  };
+  document.addEventListener('copy', onCopy);
+  try { document.execCommand('copy'); } catch {}
+  document.removeEventListener('copy', onCopy);
+  if (done) return Promise.resolve();
+  if (html && window.ClipboardItem) {
+    return navigator.clipboard.write([new ClipboardItem({
+      'text/html': new Blob([html], { type: 'text/html' }),
+      'text/plain': new Blob([plain], { type: 'text/plain' }),
+    })]);
+  }
+  return navigator.clipboard.writeText(plain);
+}
+const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+sharePanel.addEventListener('click', async (e) => {
+  const how = e.target.closest('button')?.dataset.share;
+  if (!how) return;
+  const words = linkText.value.trim() || linkText.placeholder;
+  localStorage.setItem('messages.linkText', linkText.value.trim());
+  try {
+    if (how === 'system') {
+      await navigator.share({ url: shareUrl, title: 'Messages' });
+    } else if (how === 'plain') {
+      await copy(null, shareUrl);
+      toast('Link copied');
+    } else {
+      await copy(`<a href="${escapeHtml(shareUrl)}">${escapeHtml(words)}</a>`, shareUrl);
+      toast('Text link copied');
+    }
+    closeShare();
+  } catch (err) {
+    if (err.name === 'AbortError') return;
+    prompt('Copy this link', shareUrl);
+  }
+});
+linkText.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') sharePanel.querySelector(onPhone ? '[data-share="system"]' : '[data-share="rich"]').click();
+  if (e.key === 'Escape') closeShare();
+});
+addEventListener('pointerdown', (e) => {
+  if (sharePanel.classList.contains('open') && !e.target.closest('#sharePanel, [data-act="share"]')) closeShare();
+});
 
 dock.addEventListener('click', (e) => {
   const act = e.target.closest('button')?.dataset.act;
+  if (act !== 'share') closeShare();
   if (act === 'undo') undo();
   if (act === 'clear') { msg.own = []; redrawOwn(); syncDock(); }
   if (act === 'done') finishWrite();
   if (act === 'edit') enterWrite(false);
-  if (act === 'share') share();
+  if (act === 'share') sharePanel.classList.contains('open') ? closeShare() : openShare();
   if (act === 'own') { history.replaceState(null, '', location.pathname + location.search); enterWrite(true); }
 });
 pen.addEventListener('click', () => {
@@ -1229,6 +1343,7 @@ if (fixedTime !== null) {
       const until = parseFloat(params.get('msgt') || '0');
       for (let s = 0; s <= until + 1e-6; s += 1 / 30) advanceFog(playTick(s * 1000) / 30);
     }
+    if (params.has('share')) await openShare();
     if (!params.has('panel')) { dock.hidden = true; rotateHint.hidden = true; }
     draw(time);
     document.title += ' (ready)';
