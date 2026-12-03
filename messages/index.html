@@ -275,7 +275,7 @@
     <input id="linkText" maxlength="140" spellcheck="false" autocomplete="off" placeholder="leave empty for just the address">
   </label>
   <p class="preview" id="linkPreview" aria-live="polite"></p>
-  <p class="note">Put [brackets] around the words to link; without them, all of it is the link. Where links can’t carry words, the address follows the text.</p>
+  <p class="note">In email, notes or Slack these words carry the link; [brackets] mark the part to click, or all of it without them. Everywhere else it pastes as a plain link.</p>
   <div class="row">
     <button data-share="system" hidden>Share…</button>
     <button data-share="copy" class="primary">Copy link</button>
@@ -1173,23 +1173,22 @@ if (onPhone) {                               // the system sheet suits messenger
   sharePanel.querySelector('[data-share="copy"]').classList.remove('primary');
 }
 const linkPreview = document.getElementById('linkPreview');
-linkText.value = localStorage.getItem('messages.linkText') ?? 'a message for you';
+linkText.value = localStorage.getItem('messages.linkText') ?? 'I left you something on a train window, [take a look]';
 let shareUrl = '';
 
 // The text the link goes out with. Words in [brackets] are the link; with
-// no brackets, all of it is. Returns the rich form, the plain form (text,
-// then the address) and the words alone.
+// no brackets, all of it is. Returns the rich form and the plain form,
+// which is the bare address, so it works pasted anywhere, even an address bar.
 const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 function linkForms(text, url, shownUrl = url) {
   text = text.trim();
   const a = (words) => `<a href="${escapeHtml(url)}">${escapeHtml(words)}</a>`;
-  if (!text) return { html: a(shownUrl), plain: url, words: '' };
+  if (!text) return { html: a(shownUrl), plain: url };
   const pieces = text.split(/\[([^\[\]]+)\]/);   // odd pieces are bracketed
   const html = pieces.length > 1
     ? pieces.map((p, i) => i % 2 ? a(p) : escapeHtml(p)).join('')
     : a(text);
-  const words = pieces.join('').replace(/\s+/g, ' ').trim();
-  return { html, plain: `${words} ${url}`, words };
+  return { html, plain: url };
 }
 function showPreview() {
   const short = shareUrl.replace(/^https?:\/\//, '').replace(/(#m=.{6}).*/, '$1…');
@@ -1243,7 +1242,7 @@ sharePanel.addEventListener('click', async (e) => {
   const forms = linkForms(linkText.value, shareUrl);
   try {
     if (how === 'system') {
-      await navigator.share(forms.words ? { text: forms.words, url: shareUrl, title: 'Messages' } : { url: shareUrl, title: 'Messages' });
+      await navigator.share({ url: shareUrl, title: 'Messages' });   // the messenger is for their own words
     } else {
       await copy(forms.html, forms.plain);
       toast('Link copied');
