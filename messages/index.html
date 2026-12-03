@@ -12,7 +12,7 @@
 <meta property="og:image" content="https://expectfun.github.io/experiments/messages/preview.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="A heart written on a rain-streaked train window at night, city lights blurred behind">
+<meta property="og:image:alt" content="A fingertip line being drawn across a fogged, rain-streaked train window at night, city lights blurred behind">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#0c0a09">
 <style>
@@ -178,13 +178,21 @@
   #sharePanel label { color: var(--soft); letter-spacing: .08em; text-transform: uppercase; font-size: 10.5px }
   #linkText {
     all: unset; display: block; box-sizing: border-box; width: 100%; margin-top: 7px; padding: 9px 11px;
-    font: 500 15px/1.3 ui-sans-serif, -apple-system, "Segoe UI", sans-serif; color: var(--amber);
+    font: 400 14px/1.3 ui-monospace, Menlo, monospace; color: var(--ink);
     text-transform: none; letter-spacing: normal;
-    text-decoration: underline; text-decoration-color: rgba(255, 179, 92, .45); text-underline-offset: 3px;
     background: rgba(0, 0, 0, .25); border: 1px solid var(--edge); border-radius: 9px; cursor: text;
   }
   #linkText:focus { border-color: rgba(255, 179, 92, .55) }
-  #linkText::placeholder { color: rgba(255, 179, 92, .4) }
+  #linkText::placeholder { color: var(--soft) }
+  /* how the paste will read: the linked words underlined in amber */
+  #sharePanel .preview {
+    margin: 0; padding: 2px 2px 0; min-height: 1.4em; overflow-wrap: anywhere;
+    font: 400 15px/1.4 ui-sans-serif, -apple-system, "Segoe UI", sans-serif; color: var(--ink);
+  }
+  #sharePanel .preview a {
+    color: var(--amber); text-decoration: underline; text-decoration-color: rgba(255, 179, 92, .5);
+    text-underline-offset: 3px; pointer-events: none;
+  }
   #sharePanel .note { color: var(--soft); font-size: 11px; line-height: 1.45; margin: 0 }
   #sharePanel .row { display: flex; gap: 6px; flex-wrap: wrap }
   #sharePanel button {
@@ -254,7 +262,7 @@
   <span id="clock"></span>
 </div>
 <div id="dock" class="glass" hidden>
-  <span class="hint for-write">Write on the glass</span>
+  <span class="hint for-write">Write or draw on the glass</span>
   <button class="for-write" data-act="undo">Undo</button>
   <button class="for-write" data-act="clear">Clear</button>
   <button class="for-write primary" data-act="done">Done</button>
@@ -263,14 +271,14 @@
   <button class="for-received" data-act="own">Write your own</button>
 </div>
 <div id="sharePanel" class="glass" role="dialog" aria-label="Share the message">
-  <label>Link text
-    <input id="linkText" maxlength="80" spellcheck="false" autocomplete="off" placeholder="a message for you">
+  <label>Text with the link
+    <input id="linkText" maxlength="140" spellcheck="false" autocomplete="off" placeholder="leave empty for just the address">
   </label>
-  <p class="note">“Copy text link” pastes these words as a link in email, notes, Slack and the like. Apps that take plain text get the full address instead.</p>
+  <p class="preview" id="linkPreview" aria-live="polite"></p>
+  <p class="note">Put [brackets] around the words to link; without them, all of it is the link. Where links can’t carry words, the address follows the text.</p>
   <div class="row">
     <button data-share="system" hidden>Share…</button>
-    <button data-share="plain">Copy link</button>
-    <button data-share="rich" class="primary">Copy text link</button>
+    <button data-share="copy" class="primary">Copy link</button>
   </div>
 </div>
 <div id="rotate" class="glass" hidden>
@@ -1162,10 +1170,32 @@ const onPhone = !!navigator.share && matchMedia('(pointer: coarse)').matches;
 systemShare.hidden = !onPhone;
 if (onPhone) {                               // the system sheet suits messengers best
   systemShare.classList.add('primary');
-  sharePanel.querySelector('[data-share="rich"]').classList.remove('primary');
+  sharePanel.querySelector('[data-share="copy"]').classList.remove('primary');
 }
-linkText.value = localStorage.getItem('messages.linkText') || '';
+const linkPreview = document.getElementById('linkPreview');
+linkText.value = localStorage.getItem('messages.linkText') ?? 'a message for you';
 let shareUrl = '';
+
+// The text the link goes out with. Words in [brackets] are the link; with
+// no brackets, all of it is. Returns the rich form, the plain form (text,
+// then the address) and the words alone.
+const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+function linkForms(text, url, shownUrl = url) {
+  text = text.trim();
+  const a = (words) => `<a href="${escapeHtml(url)}">${escapeHtml(words)}</a>`;
+  if (!text) return { html: a(shownUrl), plain: url, words: '' };
+  const pieces = text.split(/\[([^\[\]]+)\]/);   // odd pieces are bracketed
+  const html = pieces.length > 1
+    ? pieces.map((p, i) => i % 2 ? a(p) : escapeHtml(p)).join('')
+    : a(text);
+  const words = pieces.join('').replace(/\s+/g, ' ').trim();
+  return { html, plain: `${words} ${url}`, words };
+}
+function showPreview() {
+  const short = shareUrl.replace(/^https?:\/\//, '').replace(/(#m=.{6}).*/, '$1…');
+  linkPreview.innerHTML = linkForms(linkText.value, shareUrl, short).html;
+}
+linkText.addEventListener('input', showPreview);
 
 async function openShare() {
   if (!msg.received) {
@@ -1173,6 +1203,7 @@ async function openShare() {
     history.replaceState(null, '', '#m=' + await encodeMessage(msg.own));
   }
   shareUrl = location.href;
+  showPreview();
   sharePanel.classList.add('open');
   rotateHint.hidden = true;                  // the panel takes its place
   if (!onPhone) linkText.focus();
@@ -1205,22 +1236,17 @@ function copy(html, plain) {
   }
   return navigator.clipboard.writeText(plain);
 }
-const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-
 sharePanel.addEventListener('click', async (e) => {
   const how = e.target.closest('button')?.dataset.share;
   if (!how) return;
-  const words = linkText.value.trim() || linkText.placeholder;
   localStorage.setItem('messages.linkText', linkText.value.trim());
+  const forms = linkForms(linkText.value, shareUrl);
   try {
     if (how === 'system') {
-      await navigator.share({ url: shareUrl, title: 'Messages' });
-    } else if (how === 'plain') {
-      await copy(null, shareUrl);
-      toast('Link copied');
+      await navigator.share(forms.words ? { text: forms.words, url: shareUrl, title: 'Messages' } : { url: shareUrl, title: 'Messages' });
     } else {
-      await copy(`<a href="${escapeHtml(shareUrl)}">${escapeHtml(words)}</a>`, shareUrl);
-      toast('Text link copied');
+      await copy(forms.html, forms.plain);
+      toast('Link copied');
     }
     closeShare();
   } catch (err) {
@@ -1229,7 +1255,7 @@ sharePanel.addEventListener('click', async (e) => {
   }
 });
 linkText.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') sharePanel.querySelector(onPhone ? '[data-share="system"]' : '[data-share="rich"]').click();
+  if (e.key === 'Enter') sharePanel.querySelector(onPhone ? '[data-share="system"]' : '[data-share="copy"]').click();
   if (e.key === 'Escape') closeShare();
 });
 addEventListener('pointerdown', (e) => {
@@ -1299,10 +1325,16 @@ async function openLink() {
 
 // ?demo writes "I ♡ U" with a pretend hand, through the whole journey a
 // real message takes: recorded, encoded, decoded, fitted and replayed.
-function demoStrokes() {
+// ?demo=flourish writes a looping stroke that says nothing in particular,
+// for the link preview.
+function demoStrokes(kind) {
   const out = [];
   let ms = 0;
   const stroke = (f, n) => { const s = []; for (let i = 0; i <= n; i++) { s.push([...f(i / n), ms]); ms += 12; } out.push(s); ms += 450; };
+  if (kind === 'flourish') {
+    stroke((k) => [-.4 + .8 * k, .01 + .055 * Math.sin(k * 2.6 * Math.PI + .3) * (.6 + .4 * k)], 120);
+    return out;
+  }
   stroke((k) => [-.42, .13 - .26 * k], 22);
   stroke((k) => { const a = 2 * Math.PI * k; return [.0085 * 16 * Math.sin(a) ** 3, .0085 * (13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a)) + .01]; }, 70);
   stroke((k) => [.26 + .16 * k, .13 - .26 * (1 - (2 * k - 1) ** 4)], 40);
@@ -1332,7 +1364,7 @@ if (fixedTime !== null) {
   (async () => {
     resize();
     if (params.has('demo')) {
-      msg.own = demoStrokes();
+      msg.own = demoStrokes(params.get('demo'));
       if (params.has('writing')) { msg.mode = 'write'; redrawOwn(); syncDock(); }
       else { await finishWrite(); console.log('link ' + location.hash); }
     } else {
@@ -1343,6 +1375,7 @@ if (fixedTime !== null) {
       const until = parseFloat(params.get('msgt') || '0');
       for (let s = 0; s <= until + 1e-6; s += 1 / 30) advanceFog(playTick(s * 1000) / 30);
     }
+    if (params.has('linktext')) linkText.value = params.get('linktext');
     if (params.has('share')) await openShare();
     if (!params.has('panel')) { dock.hidden = true; rotateHint.hidden = true; }
     draw(time);
