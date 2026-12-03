@@ -1,0 +1,1257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Messages</title>
+<meta name="description" content="Write a message with your finger on a fogged train window, and send it to someone.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Messages">
+<meta property="og:description" content="A message written on a fogged train window, for you.">
+<meta property="og:url" content="https://expectfun.github.io/experiments/messages/">
+<meta property="og:image" content="https://expectfun.github.io/experiments/messages/preview.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A heart written on a rain-streaked train window at night, city lights blurred behind">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0c0a09">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden }
+  canvas { display: block; width: 100vw; height: 100vh; touch-action: none }
+  /* The panel is a piece of the same misted glass: smoky, rain-dark, lit by
+     the sodium amber of the street lamps at night and rain-grey by day. */
+  :root { --ink: #e6ddd0; --soft: rgba(230, 221, 208, .55); --amber: #ffb35c; --edge: rgba(255, 255, 255, .1) }
+  #ui {
+    position: fixed; top: 16px; right: 18px; display: flex; gap: 10px; align-items: center;
+    font: 500 12px/1 ui-monospace, Menlo, monospace; color: var(--ink);
+    background: rgba(14, 11, 10, .5); backdrop-filter: blur(10px) saturate(1.2);
+    -webkit-backdrop-filter: blur(10px) saturate(1.2);
+    padding: 6px 8px 6px 6px; border-radius: 22px; border: 1px solid var(--edge);
+    box-shadow: 0 6px 24px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .06);
+    transition: opacity .3s;
+  }
+  #ui.hidden { opacity: 0; pointer-events: none }
+  #ui :focus-visible { outline: 1px solid var(--amber); outline-offset: 2px }
+
+  /* Night and day: a strip of window. By night it holds dark sky and the
+     bokeh of distant lamps, by day a grey rain sky; the moon or the sun is a
+     drop of light that slides between them. */
+  #light {
+    all: unset; cursor: pointer; position: relative; display: block;
+    width: 74px; height: 32px; border-radius: 16px; overflow: hidden;
+    box-shadow: inset 0 0 0 1px var(--edge), inset 0 2px 6px rgba(0, 0, 0, .5);
+  }
+  #light .sky { position: absolute; inset: 0; transition: opacity .6s }
+  #light .night {
+    background:
+      radial-gradient(circle at 52% 74%, rgba(255, 160, 70, .55) 0 2.5px, transparent 4px),
+      radial-gradient(circle at 66% 62%, rgba(255, 190, 110, .45) 0 3.5px, transparent 5px),
+      radial-gradient(circle at 80% 78%, rgba(150, 190, 255, .4) 0 2.5px, transparent 4px),
+      radial-gradient(circle at 90% 58%, rgba(255, 60, 140, .35) 0 3px, transparent 5px),
+      radial-gradient(circle at 72% 90%, rgba(255, 150, 60, .5) 0 2px, transparent 3.5px),
+      linear-gradient(#07070d, #1e0f14 80%, #331a1a);
+  }
+  #light .day { background: linear-gradient(#5d646c, #8d9297 70%, #a2a5a7); opacity: 0 }
+  #light[aria-checked="true"] .night { opacity: 0 }
+  #light[aria-checked="true"] .day { opacity: 1 }
+  /* a few drops on the glass, over both skies */
+  #light .drops {
+    position: absolute; inset: 0; pointer-events: none;
+    background:
+      radial-gradient(circle at 18% 30%, rgba(255, 255, 255, .22) 0 1px, transparent 1.6px),
+      radial-gradient(circle at 34% 72%, rgba(255, 255, 255, .18) 0 1.4px, transparent 2px),
+      radial-gradient(circle at 60% 24%, rgba(255, 255, 255, .2) 0 1px, transparent 1.6px),
+      radial-gradient(circle at 84% 36%, rgba(255, 255, 255, .16) 0 1.2px, transparent 1.8px),
+      radial-gradient(circle at 46% 50%, rgba(255, 255, 255, .14) 0 .8px, transparent 1.3px);
+  }
+  #light .orb {
+    position: absolute; top: 4px; left: 4px; width: 24px; height: 24px; border-radius: 50%; overflow: hidden;
+    transition: transform .6s cubic-bezier(.6, 0, .2, 1), background .6s, box-shadow .6s;
+    background: radial-gradient(circle at 38% 34%, #fff6e4, #ffc77a 55%, #e88a2e);
+    box-shadow: 0 0 10px 2px rgba(255, 170, 80, .55), 0 0 22px 6px rgba(255, 140, 50, .2);
+  }
+  /* the moon's shadow: a disc of night sliding off as it turns to sun */
+  #light .orb::after {
+    content: ""; position: absolute; width: 20px; height: 20px; border-radius: 50%;
+    top: -4px; left: 8px; background: #140d12; transition: transform .6s, opacity .6s;
+  }
+  #light[aria-checked="true"] .orb {
+    transform: translateX(42px);
+    background: radial-gradient(circle at 40% 36%, #ffffff, #eef0f2 50%, #c9cdd2);
+    box-shadow: 0 0 12px 3px rgba(255, 255, 255, .45), 0 0 26px 8px rgba(230, 236, 242, .25);
+  }
+  #light[aria-checked="true"] .orb::after { transform: translate(14px, -10px) scale(.4); opacity: 0 }
+
+  /* Loop: a ring. Running free it is open, an arrow going round; looped it
+     closes, turns amber, and a point of light goes round it once a loop.
+     The real select lies invisibly over it, so the menu and the keyboard
+     are the system's own. */
+  .loop { position: relative }
+  .loop .face {
+    display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px 0 7px;
+    color: var(--soft); background: rgba(255, 255, 255, .06);
+    border: 1px solid var(--edge); border-radius: 14px;
+    transition: background-color .2s, border-color .2s, color .2s;
+  }
+  .loop .face svg { display: block; overflow: visible }
+  .loop .ring {
+    fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round;
+    stroke-dasharray: 36.65 44; transition: stroke-dasharray .6s cubic-bezier(.6, 0, .2, 1);
+  }
+  .loop .head { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; transition: opacity .3s }
+  .loop .runner { transform-box: view-box; transform-origin: 10px 10px; opacity: 0; transition: opacity .4s }
+  .loop .runner circle { fill: #fff3dc; filter: drop-shadow(0 0 2px var(--amber)) drop-shadow(0 0 4px var(--amber)) }
+  .loop.on .ring { stroke-dasharray: 43.99 0 }
+  .loop.on .head { opacity: 0 }
+  .loop.on .runner { opacity: 1; transition-delay: .4s }
+  .loop .chev { opacity: .7 }
+  .loop:hover .face { background: rgba(255, 255, 255, .12) }
+  .loop.on .face { border-color: rgba(255, 179, 92, .55); color: var(--amber) }
+  .loop:has(select:focus-visible) .face { outline: 1px solid var(--amber); outline-offset: 2px }
+  #loop {
+    position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer;
+    appearance: none; -webkit-appearance: none; font: inherit;
+  }
+  #loop option { background: #17120f; color: var(--ink) }
+  /* The loop's clock hangs under the panel, so it never moves the menu. It
+     shows while the pointer is on the panel, and for a moment after a length
+     is picked (all a touch screen gets). */
+  #clock {
+    position: absolute; top: calc(100% + 8px); right: 14px; white-space: nowrap;
+    color: var(--soft); font-variant-numeric: tabular-nums; font-size: 11px;
+    text-shadow: 0 1px 4px rgba(0, 0, 0, .7);
+    opacity: 0; transform: translateY(-4px); transition: opacity .3s, transform .3s; pointer-events: none;
+  }
+  #clock::before {
+    content: ""; display: inline-block; width: 5px; height: 5px; border-radius: 50%; margin-right: 7px;
+    vertical-align: 1px; background: var(--amber); box-shadow: 0 0 6px var(--amber);
+  }
+  #ui.looping.peek #clock { opacity: 1; transform: none }
+  @media (hover: hover) { #ui.looping:hover #clock { opacity: 1; transform: none } }
+
+  /* Pen: write a message on the glass */
+  #pen {
+    all: unset; cursor: pointer; display: grid; place-items: center; width: 28px; height: 28px;
+    border-radius: 50%; color: var(--soft); background: rgba(255, 255, 255, .06);
+    border: 1px solid var(--edge); transition: background-color .2s, border-color .2s, color .2s;
+  }
+  #pen:hover { background: rgba(255, 255, 255, .12) }
+  #pen[aria-pressed="true"] { color: var(--amber); border-color: rgba(255, 179, 92, .55) }
+  #pen:focus-visible { outline: 1px solid var(--amber); outline-offset: 2px }
+
+  /* The dock at the bottom, in the same glass as the panel */
+  .glass {
+    font: 500 12px/1 ui-monospace, Menlo, monospace; color: var(--ink);
+    background: rgba(14, 11, 10, .5); backdrop-filter: blur(10px) saturate(1.2);
+    -webkit-backdrop-filter: blur(10px) saturate(1.2);
+    border: 1px solid var(--edge); border-radius: 22px;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .06);
+  }
+  #dock {
+    position: fixed; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+    display: flex; align-items: center; gap: 6px; padding: 6px; white-space: nowrap;
+    transition: opacity .3s;
+  }
+  #dock[hidden] { display: flex !important; opacity: 0; pointer-events: none }
+  #dock .hint { color: var(--soft); padding: 0 8px 0 10px }
+  #dock button {
+    all: unset; cursor: pointer; height: 28px; padding: 0 13px; border-radius: 14px;
+    color: var(--ink); background: rgba(255, 255, 255, .06); border: 1px solid var(--edge);
+    transition: background-color .2s, opacity .2s;
+  }
+  #dock button:hover { background: rgba(255, 255, 255, .13) }
+  #dock button:focus-visible { outline: 1px solid var(--amber); outline-offset: 2px }
+  #dock button:disabled { opacity: .35; cursor: default; background: rgba(255, 255, 255, .06) }
+  #dock button.primary { color: #1a120b; background: var(--amber); border-color: var(--amber) }
+  #dock button.primary:hover { background: #ffc27a }
+  #dock[data-mode="write"] :is(.for-preview, .for-received),
+  #dock[data-mode="preview"] :is(.for-write, .for-received),
+  #dock[data-mode="received"] :is(.for-write, .for-preview) { display: none }
+
+  #rotate {
+    position: fixed; left: 50%; bottom: calc(max(18px, env(safe-area-inset-bottom)) + 52px);
+    transform: translateX(-50%); display: flex; align-items: center; gap: 9px; padding: 8px 14px 8px 10px;
+    color: var(--soft); white-space: nowrap;
+  }
+  #rotate[hidden] { display: none }
+  #rotate svg { animation: turn 2.4s ease-in-out infinite }
+  @keyframes turn { 0%, 35% { transform: rotate(0) } 55%, 100% { transform: rotate(-90deg) } }
+
+  #toast {
+    position: fixed; left: 50%; bottom: calc(max(18px, env(safe-area-inset-bottom)) + 52px);
+    transform: translate(-50%, 6px); padding: 9px 14px; opacity: 0; pointer-events: none;
+    transition: opacity .25s, transform .25s;
+  }
+  #toast.show { opacity: 1; transform: translate(-50%, 0) }
+
+  #fallback {
+    position: fixed; inset: 0; display: grid; place-items: end center; padding-bottom: 28px;
+    background: #0c0a09 url("preview.jpg") center / cover no-repeat;
+  }
+  #fallback[hidden] { display: none }
+  #fallback p { margin: 0; padding: 10px 16px; max-width: min(90vw, 460px); text-align: center; line-height: 1.5 }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="ui">
+  <button id="light" role="switch" aria-checked="false" aria-label="Daylight" title="Night / day (D)">
+    <span class="sky night"></span>
+    <span class="sky day"></span>
+    <span class="drops"></span>
+    <span class="orb"></span>
+  </button>
+  <div class="loop">
+    <span class="face" aria-hidden="true">
+      <svg width="20" height="20" viewBox="0 0 20 20">
+        <circle class="ring" cx="10" cy="10" r="7" transform="rotate(-90 10 10)"/>
+        <path class="head" d="M5.1 8.9 4.69 5.2 1.29 6.7"/>
+        <g class="runner" id="runner"><circle cx="10" cy="3" r="1.9"/></g>
+      </svg>
+      <svg class="chev" width="8" height="5" viewBox="0 0 10 6"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </span>
+    <select id="loop" aria-label="Loop length" title="Loop (L)">
+      <option value="0">Off</option>
+      <option value="12">12 s</option>
+      <option value="20">20 s</option>
+      <option value="30">30 s</option>
+    </select>
+  </div>
+  <button id="pen" aria-pressed="false" aria-label="Write on the glass" title="Write a message">
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2.5 13.5l.8-3.2 8-8a1.6 1.6 0 0 1 2.3 2.3l-8 8z"/><path d="M9.8 3.8l2.3 2.3"/>
+    </svg>
+  </button>
+  <span id="clock"></span>
+</div>
+<div id="dock" class="glass" hidden>
+  <span class="hint for-write">Write on the glass</span>
+  <button class="for-write" data-act="undo">Undo</button>
+  <button class="for-write" data-act="clear">Clear</button>
+  <button class="for-write primary" data-act="done">Done</button>
+  <button class="for-preview" data-act="edit">Edit</button>
+  <button class="for-preview primary" data-act="share">Share</button>
+  <button class="for-received" data-act="own">Write your own</button>
+</div>
+<div id="rotate" class="glass" hidden>
+  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="4.5" y="1.5" width="7" height="13" rx="1.6"/><path d="M7 12.3h2" stroke-linecap="round"/></svg>
+  Turn your phone to see the whole message
+</div>
+<div id="toast" class="glass" role="status"></div>
+<div id="fallback" hidden>
+  <p class="glass">This window needs WebGL&nbsp;2, which this browser doesn’t have. Try a recent Chrome, Safari or Firefox.</p>
+</div>
+<script>
+// Two passes. The city is drawn sharp into a float texture with mipmaps;
+// the glass pass blurs it through condensation and lets drops show it sharp.
+//
+// Loop mode: every motion comes round a whole number of times in the loop,
+// so the last frame leads straight back into the first. Off, it runs free.
+// Keys: D day/night, L next loop length, H hide the panel.
+// URL: ?day=1&loop=20, and ?t=12 to render one still frame.
+// A message written on the glass travels after the #: #m=...
+const params = new URLSearchParams(location.search);
+const BRUSH = .055, PEN = .03;               // a wiping hand and a writing fingertip, in glass units
+const fixedTime = params.has('t') ? parseFloat(params.get('t')) : null;
+const state = {
+  loop: parseFloat(params.get('loop') || '0'),
+  day: params.get('day') === '1' ? 1 : 0,
+};
+let dayShown = state.day;
+
+const canvas = document.getElementById('c');
+// Without WebGL 2 there is no glass: show a still of it instead.
+function fallback(reason) {
+  document.getElementById('fallback').hidden = false;
+  for (const id of ['c', 'ui', 'dock', 'rotate']) document.getElementById(id).style.display = 'none';
+  throw new Error(reason);
+}
+const gl = canvas.getContext('webgl2', { antialias: false, preserveDrawingBuffer: fixedTime !== null })
+  || fallback('WebGL 2 is not available');
+const hasFloat = !!gl.getExtension('EXT_color_buffer_float');
+
+const VERT = `#version 300 es
+in vec2 aPos;
+void main(){ gl_Position = vec4(aPos, 0., 1.); }`;
+
+const COMMON = `#version 300 es
+precision highp float;
+uniform vec2 uRes;
+uniform float uTime, uLoop, uDay;
+out vec4 o;
+float h11(float x){ return fract(sin(x * 127.1 + 11.3) * 43758.5453); }
+float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float noise(vec2 p){
+  vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+  return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
+}
+float fbm(vec2 p){ float a = .5, s = 0.; for (int i = 0; i < 5; i++){ s += a * noise(p); p *= 2.03; a *= .5; } return s; }
+
+// Phase in turns of something that goes round about f times a second.
+// In loop mode f is nudged to a whole number of turns per loop.
+float turns(float f){
+  if (uLoop <= 0.) return uTime * f;
+  float n = floor(f * uLoop + .5);
+  if (n == 0.) n = sign(f);
+  return uTime / uLoop * n;
+}
+// Distance moved at about v by a pattern that repeats every P.
+float slide(float v, float P){ return turns(v / P) * P; }
+// Angle for sin() of something at about w radians a second.
+float wave(float w){ return turns(w / 6.2832) * 6.2832; }
+// Distance moved at about v by something that never repeats: in loop mode it
+// sways out and back instead, at speed v as it sets off.
+float drift(float v){ return uLoop <= 0. ? uTime * v : v * uLoop / 6.2832 * sin(6.2832 * uTime / uLoop); }
+`;
+
+const CITY = COMMON + `
+vec3 windowColor(float r){
+  if (r < .5)  return vec3(1., .58, .28);   // tungsten
+  if (r < .78) return vec3(.72, .86, 1.);   // office fluorescent
+  if (r < .9)  return vec3(1., .82, .55);
+  return vec3(.3, .5, 1.);                  // television
+}
+vec3 neonColor(float r){
+  if (r < .3)  return vec3(1., .12, .5);
+  if (r < .55) return vec3(.1, .85, 1.);
+  if (r < .78) return vec3(1., .42, .06);
+  return vec3(.6, .25, 1.);
+}
+vec3 haze(float y){
+  vec3 night = mix(vec3(.05, .022, .03), vec3(.008, .008, .018), smoothstep(.15, .8, y));
+  vec3 day = mix(vec3(.5, .52, .53), vec3(.4, .44, .48), smoothstep(.15, .8, y));
+  return mix(night, day, uDay);
+}
+
+// A row of buildings is a strip that repeats every wrap buildings (0: never).
+// In loop mode a fast row travels exactly one strip per loop, so every
+// building that passes is one of the strip's. A slow row would need a strip
+// narrower than the window, so it moves freely and, over the last quarter of
+// the loop, fades into where it started. Returns scroll, scroll of the copy
+// faded to, its weight, wrap.
+vec4 rowPass(float v, float perUnit){
+  if (uLoop <= 0.) return vec4(uTime * v, 0., 0., 0.);
+  float n = floor(v * uLoop * perUnit + .5);
+  if (n >= ceil(uRes.x / uRes.y * perUnit) + 2.) return vec4(uTime / uLoop * n / perUnit, 0., 0., n);
+  return vec4(uTime * v, (uTime - uLoop) * v, smoothstep(.75, 1., uTime / uLoop), 0.);
+}
+
+// One row of buildings, composited over col. Glow from signs and roof lights
+// lands on what is behind the row, then the row covers it.
+void buildings(inout vec3 col, vec2 s, float scroll, float wrap, float scale, float base, float hmax,
+               float seed, float fog, float neonChance, float emptyChance){
+  float x = (s.x + scroll) * scale;
+  float cid = floor(x), fx = fract(x);
+  float id = wrap > 0. ? mod(cid, wrap) : cid;
+  float r1 = h11(id * 1.31 + seed), r2 = h11(id * 7.17 + seed * 3.1), r3 = h11(id * 3.77 + seed * 9.7);
+  float r4 = h11(id * 5.53 + seed * 1.7);
+  if (r4 < emptyChance) return;
+  float gap = .03 + .1 * r2;
+  float h = base + hmax * (.2 + .8 * r1 * r1);
+  float inside = step(gap, fx) * step(fx, 1. - gap) * step(s.y, h);
+  // a setback tower on some roofs
+  float tower = step(.62, r3);
+  float th = h + hmax * .22 * r3 * tower;
+  float inTower = tower * step(.32, fx) * step(fx, .68) * step(s.y, th);
+  inside = max(inside, inTower);
+  float top = mix(h, th, inTower);
+
+  vec3 glow = vec3(0);
+  // aircraft light on the tallest roofs
+  if (r1 > .7) {
+    vec2 lp = vec2((cid + .5) / scale - scroll, top + .006);
+    float d = length(s - lp);
+    float blink = .5 + .5 * sin(wave(2.1) + id);
+    glow += vec3(1., .08, .04) * (6. * smoothstep(.004, .0, d) + .25 * exp(-d * 90.)) * blink * mix(1., .25, uDay);
+  }
+  // a vertical neon sign hanging off the side
+  if (r3 > 1. - neonChance) {
+    vec2 c = vec2((cid + gap + .06) / scale - scroll, h * (.55 + .2 * r2));
+    vec2 b = vec2(.0055, .07 + .05 * r1);
+    vec2 q = abs(s - c) - b;
+    float sd = length(max(q, 0.)) + min(max(q.x, q.y), 0.);
+    vec3 nc = neonColor(r2);
+    float letters = step(.35, fract((s.y - c.y) * 60.)) * step(abs(s.x - c.x), b.x * .6);
+    float flicker = step(.04, fract(turns(.7) + r4 * 13.)) * .3 + .7;
+    glow += nc * (14. * step(sd, 0.) * (.45 + .55 * letters) + .6 * exp(-max(sd, 0.) * 55.) * (1. - uDay)) * flicker * mix(1., .12, uDay);
+  }
+  col += glow * (1. - fog * .5);
+  if (inside < .5) return;
+
+  // facade and windows
+  vec3 facadeNight = vec3(.012, .014, .024) + vec3(.02, .012, .016) * (1. - fog);
+  vec3 facadeDay = mix(vec3(.15, .155, .16), vec3(.19, .13, .1), step(.7, r4)) * (.55 + .6 * r2);
+  vec3 facade = mix(facadeNight, facadeDay, uDay);
+  float u = (fx - gap) / (1. - 2. * gap);
+  float cols = floor((4. + r2 * 7.) * max(1., 9. / scale));
+  float rowH = (1. - 2. * gap) / scale / cols * 1.35;
+  vec2 wc = vec2(u * cols, (top - s.y) / rowH);
+  vec2 cell = floor(wc), f = fract(wc);
+  float lit = step(.66 + .3 * r4, h21(cell + id * 17. + seed)) * step(1., cell.y);
+  float win = smoothstep(.16, .22, f.x) * smoothstep(.84, .78, f.x) * smoothstep(.2, .28, f.y) * smoothstep(.82, .74, f.y);
+  vec3 wcol = windowColor(h21(cell * 3.1 + id + seed)) * (.4 + 1.2 * h21(cell + 4.2));
+  // by day the glass is dark and holds the sky; offices still burn their lights
+  vec3 glass = mix(vec3(.01, .01, .018), vec3(.05, .06, .07) + vec3(.12, .13, .15) * h21(cell + id), uDay);
+  facade = mix(facade, glass, win);
+  facade += wcol * win * lit * mix(3., .35, uDay);
+  col = mix(facade, haze(s.y), fog * .85);
+}
+
+void row(inout vec3 col, vec2 s, float v, float scale, float base, float hmax,
+         float seed, float fog, float neonChance, float emptyChance){
+  vec4 P = rowPass(v, scale);
+  vec3 a = col;
+  buildings(a, s, P.x, P.w, scale, base, hmax, seed, fog, neonChance, emptyChance);
+  if (P.z > 0.) {
+    vec3 b = col;
+    buildings(b, s, P.y, 0., scale, base, hmax, seed, fog, neonChance, emptyChance);
+    a = mix(a, b, P.z);
+  }
+  col = a;
+}
+
+// A band of far-off lights between the rows: the source of most of the bokeh.
+vec3 farLights(vec2 s, float scroll, float wrap){
+  vec2 g = vec2((s.x + scroll) * 70., s.y * 70.);
+  vec2 id = floor(g), f = fract(g) - .5;
+  if (wrap > 0.) id.x = mod(id.x, wrap);
+  float r = h21(id + 3.3);
+  float band = smoothstep(.17, .22, s.y) * smoothstep(.36, .25, s.y);
+  vec2 jit = (vec2(h21(id + 1.1), h21(id + 2.2)) - .5) * .7;
+  float d = length(f - jit);
+  vec3 lc = r < .8 ? vec3(1., .55, .2) : r < .93 ? vec3(.8, .9, 1.) : vec3(.3, 1., .7);
+  return lc * 9. * smoothstep(.2, .05, d) * step(.55, r) * band * mix(1., .03, uDay);
+}
+
+void main(){
+  vec2 s = gl_FragCoord.xy / uRes.y;         // height units, y 0..1
+  float sp = .5;                              // train speed in scene units/s
+
+  // sky: by night dark overhead with sodium glow at the horizon and low cloud
+  // lit from below; by day a flat rain-grey with darker cloud
+  float cl = fbm(vec2(s.x * 2. + drift(sp * .004), s.y * 5.));
+  float cloud = smoothstep(.45, .8, cl) * smoothstep(1., .4, s.y);
+  vec3 skyNight = mix(vec3(.07, .028, .035), vec3(.002, .003, .008), smoothstep(.2, .9, s.y)) + vec3(.045, .018, .02) * cloud;
+  vec3 skyDay = mix(vec3(.56, .58, .59), vec3(.34, .38, .43), smoothstep(.2, .95, s.y)) - vec3(.1, .1, .09) * cloud;
+  vec3 col = mix(skyNight, skyDay, uDay);
+
+  row(col, s, sp * .04, 9., .26, .34, 1.7, .72, .0, .0);
+  {
+    vec4 P = rowPass(sp * .07, 70.);
+    vec3 l = farLights(s, P.x, P.w);
+    if (P.z > 0.) l = mix(l, farLights(s, P.y, 0.), P.z);
+    col += l;
+  }
+  row(col, s, sp * .1, 4.4, .2, .48, 5.3, .42, .65, .1);
+  row(col, s, sp * .25, 2.1, .14, .6, 9.1, .12, .75, .45);
+
+  // street below the viaduct: lamps, their wet reflections, cars
+  float gy = .2;
+  float lampP = 1. / 1.6;
+  float lampScroll = slide(sp * .6, lampP);
+  float lx = (s.x + lampScroll) / lampP;
+  float night = 1. - uDay;
+  if (s.y < gy) {
+    vec3 road = mix(vec3(.012, .011, .016), vec3(.07, .075, .08) + vec3(.08, .085, .09) * smoothstep(.0, gy, s.y), uDay);
+    float dx = (fract(lx) - .5) * lampP;
+    road += vec3(1., .45, .12) * .5 * night * exp(-abs(dx) * 70.) * smoothstep(.0, gy, s.y) * (.6 + .4 * noise(vec2(fract(lx) * 8., s.y * 90.)));
+    for (int i = 0; i < 6; i++) {
+      float fi = float(i);
+      float lane = .05 + .035 * mod(fi, 3.);
+      float dir = mod(fi, 2.) < 1. ? 1. : -1.;
+      float cx = fract(h11(fi * 9.1) + turns((.03 + .02 * h11(fi)) * dir + sp * .2)) * 3. - .5;
+      vec3 c = (dir > 0. ? vec3(1., .05, .03) : vec3(1., .92, .8)) * mix(1., .35, uDay);
+      for (int k = 0; k < 2; k++) {
+        vec2 lp = vec2(cx + float(k) * .012, lane);
+        float d = length((s - lp) * vec2(1., 1.6));
+        road += c * (4. * smoothstep(.0035, .0, d) + .15 * exp(-d * 120.));
+        road += c * .12 * exp(-abs(s.x - lp.x) * 400.) * step(s.y, lane) * exp(-(lane - s.y) * 40.);
+      }
+    }
+    col = road;
+  }
+  // lamp heads above the street, out by day
+  {
+    float px = (floor(lx) + .5) * lampP - lampScroll;
+    vec2 lp = vec2(px, gy + .07);
+    float d = length(s - lp);
+    col += vec3(1., .55, .18) * (40. * smoothstep(.006, .0, d) + .3 * exp(-d * 45.)) * night;
+    float pole = max(step(abs(s.x - px + .004), .0015) * step(s.y, lp.y), smoothstep(.006, .004, d) * uDay);
+    col = mix(col, vec3(.01), pole);
+  }
+
+  // catenary masts and wires, close to the window and fast
+  {
+    float mp = 1.9;
+    float mx = (s.x + slide(sp * 2.2, mp)) / mp;
+    float dx = (fract(mx) - .5) * mp;
+    float mast = step(abs(dx), .022) * step(s.y, .93);
+    float arm = step(abs(s.y - .9), .008) * step(-.022, dx) * step(dx, .3);
+    float sag = .045 * (1. - pow(2. * fract(mx) - 1., 2.));
+    float wire = smoothstep(.0028, .0008, abs(s.y - (.89 - sag))) + smoothstep(.002, .0006, abs(s.y - (.84 - sag * .8)));
+    vec3 steel = vec3(.025, .02, .02) + vec3(.06, .03, .02) * smoothstep(.0, .022, -dx) * night;
+    steel = mix(steel, vec3(.05, .052, .056) + vec3(.03) * smoothstep(.0, .022, dx), uDay);
+    col = mix(col, steel, max(max(mast, arm), wire * .9));
+  }
+
+  o = vec4(col, 1.);
+}`;
+
+const GLASS = COMMON + `
+uniform sampler2D uCity, uFog;
+uniform float uDebug, uLod;
+
+// A field of drops resting on the glass. Returns lens offset, cover, rim.
+vec4 restingDrops(vec2 p, float sc, float seed, float sparse){
+  vec2 q = p * sc;
+  vec2 id = floor(q), f = fract(q) - .5;
+  float r = h21(id + seed);
+  vec2 jit = (vec2(h21(id + seed + 3.1), h21(id + seed + 7.7)) - .5) * .55;
+  float life = fract(turns(.04) + r * 7.);
+  float on = step(sparse, r);
+  float rad = max(mix(.07, .26, h21(id + seed + 1.9)) * smoothstep(.0, .05, life), .01);
+  vec2 d = (f - jit) * vec2(1., 1.12);
+  float len = length(d);
+  float m = smoothstep(rad, rad * .8, len) * on;
+  vec2 n = d / max(rad, 1e-3);
+  return vec4(-n * .045, m, smoothstep(rad * .45, rad, len) * m);
+}
+
+// Drops running down the glass, slanted back by the train's motion,
+// stopping and slipping, each leaving a cleared trail of beads.
+vec4 runningDrops(vec2 p, float sc, float seed, out float trail){
+  vec2 q = p * sc;
+  q.x += q.y * .42;
+  float colId = floor(q.x);
+  float hx = h11(colId * 13.7 + seed);
+  float H = 2.6 + 1.6 * hx;
+  float tt = turns(.18 + .3 * hx) + hx * 10.;
+  tt += .07 * sin(tt * 6.2832 * 2.);                       // stick and slip
+  float wig = .18 * sin(q.y * 1.7 + hx * 6.) + .06 * sin(q.y * 5.3 + hx * 3.);
+  float fx = fract(q.x) - .5 - wig;
+  float ly = fract(q.y / H + tt) * H;
+  float cellId = floor(q.y / H + tt);
+  float on = step(.35, h21(vec2(colId, cellId) + seed));
+  float rad = .13 * (.75 + .5 * hx);
+  vec2 d = vec2(fx, (ly - H * .5) * .85);
+  d.y *= d.y > 0. ? .85 : 1.;                               // a little taller behind
+  float len = length(d);
+  float m = smoothstep(rad, rad * .8, len) * on;
+  // the trail above the drop, thinning as it gets older
+  float above = ly - H * .5;
+  float age = clamp(above / (H * .5), 0., 1.);
+  float tw = rad * .35 * (1. - age);
+  trail = smoothstep(tw, tw * .4, abs(fx)) * step(0., above) * (1. - age) * on;
+  // small beads left in the trail, fixed to the glass
+  float by = fract(q.y * 5.) - .5;
+  float bead = smoothstep(.09, .06, length(vec2(fx, by * .2))) * step(.5, h21(vec2(colId, floor(q.y * 5.)))) * trail;
+  vec2 n = d / rad;
+  vec2 off = -n * .05 * m + vec2(fx, by) * -.2 * bead;
+  return vec4(off, max(m, bead), smoothstep(rad * .45, rad, len) * m);
+}
+
+// Disk blur: golden-angle taps on a coarse mip, turned per pixel so the
+// mip's texels melt into grain instead of showing as blocks.
+vec3 blurCity(vec2 uv, float rad, float lod, float aspect){
+  vec3 acc = vec3(0);
+  float spin = h21(gl_FragCoord.xy) * 6.2832;
+  for (int i = 0; i < 48; i++) {
+    float fi = float(i);
+    float a = fi * 2.39996 + spin;
+    float r = sqrt((fi + .5) / 48.);
+    acc += textureLod(uCity, uv + vec2(cos(a), sin(a)) * r * rad * vec2(1. / aspect, 1.), lod).rgb;
+  }
+  return acc / 48.;
+}
+
+float sdRoundBox(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; }
+
+void main(){
+  float aspect = uRes.x / uRes.y;
+  vec2 uv = gl_FragCoord.xy / uRes;
+  vec2 p = (gl_FragCoord.xy - .5 * uRes) / uRes.y;
+  float night = 1. - uDay;
+
+  if (uDebug > 1.5) { o = vec4(texture(uFog, uv).rg, 0, 1); return; }
+  if (uDebug > .5) { vec3 cc = textureLod(uCity, uv, uLod).rgb; o = vec4(pow(cc / (1. + cc), vec3(1. / 2.2)), 1.); return; }
+  // How fogged the glass is here: 1 untouched, 0 just wiped. A wipe takes
+  // the resting drops with it; they gather again as the fog comes back.
+  vec2 fo = texture(uFog, uv).rg;
+  float fog = fo.r * (1. - .7 * fo.g);
+  float settle = smoothstep(.1, .7, fog);
+
+  float tr1, tr2;
+  vec4 a = runningDrops(p, 9., 1.3, tr1);
+  vec4 b = runningDrops(p + 3.7, 15., 4.1, tr2);
+  float cleared = clamp(tr1 + tr2 + a.z + b.z, 0., 1.);
+  vec4 c = restingDrops(p, 26., 2.2, .45);
+  vec4 d = restingDrops(p + .37, 52., 7.9, .55);
+  vec4 e = restingDrops(p + .11, 90., 3.3, .75);
+  c.zw *= (1. - cleared) * settle; d.zw *= (1. - cleared) * settle; e.zw *= (1. - cleared) * settle;
+
+  vec2 off = a.xy * a.z + b.xy * b.z + c.xy * c.z + d.xy * d.z + e.xy * e.z;
+  float drop = clamp(a.z + b.z + c.z + d.z + e.z, 0., 1.);
+  float rim = clamp(a.w + b.w + c.w + d.w + e.w, 0., 1.);
+  float clear = clamp(drop + (tr1 + tr2) * .85, 0., 1.);
+
+  // Behind the drops the city is out of focus twice over: the camera is
+  // focused on the glass, and the fog scatters what is left into a wide
+  // milky blur. A wipe takes away only the fog, so the city stays bokeh,
+  // just tighter, darker and more vivid. At the wipe's edge the water that
+  // was pushed aside bends the light a little.
+  float edge = fog * (1. - fog) * 4.;
+  vec2 smear = (vec2(noise(p * 90.), noise(p * 90. + 7.)) - .5) * .012 * edge;
+  vec3 misted = vec3(0), focused = vec3(0);
+  if (fog > .01) misted = blurCity(uv, .028, 2.5, aspect) * .85 + mix(vec3(.008, .007, .011), vec3(.05, .052, .055), uDay);
+  if (fog < .99) {
+    focused = blurCity(uv + smear * vec2(1. / aspect, 1.), .017, 1.8, aspect);
+    // lights come up more vivid; the dark between them, with no haze left
+    // to lift it, goes darker and less red
+    float l = dot(focused, vec3(.3, .55, .15));
+    float lit = smoothstep(.04, .3, l);
+    focused = max(mix(vec3(l), focused, mix(.75, 1.25, lit)), 0.) * mix(mix(.7, 1.12, lit), 1.02, uDay);
+  }
+  vec3 behind = mix(focused, misted, fog) + mix(vec3(.004), vec3(.03), uDay) * edge;
+  vec3 sharp = textureLod(uCity, uv + off * vec2(1. / aspect, 1.), .5).rgb;
+  vec3 col = mix(behind, sharp, clear);
+  col *= 1. - mix(.3, .55, uDay) * rim;
+  // the carriage's ceiling light caught in each drop
+  vec2 nn = off / .05;
+  col += vec3(1., .85, .7) * mix(.18, .1, uDay) * smoothstep(.25, .0, length(-nn - vec2(-.35, .45))) * drop;
+
+  // the carriage reflected faintly in the glass, lost against the day
+  col += vec3(1., .82, .62) * .05 * night * exp(-pow((uv.y - .93) * 18., 2.));
+  col += vec3(.9, .7, .5) * .02 * night * smoothstep(.6, .0, uv.y) * smoothstep(.0, .4, uv.x);
+
+  // the window frame and the wall around it
+  float sd = sdRoundBox(p, vec2(.5 * aspect - .045, .455), .07);
+  vec3 wallNight = mix(vec3(.012, .01, .009), vec3(.045, .036, .03), smoothstep(-.5, .5, p.y));
+  vec3 wallDay = mix(vec3(.05, .052, .05), vec3(.15, .155, .145), smoothstep(-.5, .5, p.y));
+  vec3 wall = mix(wallNight, wallDay, uDay);
+  wall *= 1. - .5 * smoothstep(.0, .025, sd) * (1. - smoothstep(.025, .05, sd));
+  float lip = smoothstep(.0, .006, sd) * smoothstep(.014, .006, sd);
+  wall += mix(vec3(.08, .065, .05), vec3(.2, .2, .19), uDay) * lip * smoothstep(-.4, .4, p.y);
+  col *= 1. - .6 * smoothstep(-.04, .0, sd);             // shade at the glass edge
+  col = mix(col, wall, smoothstep(.0, .002, sd));
+
+  // tone, vignette, grain
+  col *= mix(.7, .62, uDay);
+  col = (col * (2.51 * col + .03)) / (col * (2.43 * col + .59) + .14);
+  col *= 1. - .35 * pow(length(p * vec2(.75, 1.)), 2.2);
+  col = pow(clamp(col, 0., 1.), vec3(1. / 2.2));
+  col += (h21(gl_FragCoord.xy + fract(uTime) * 100.) - .5) * .025;
+  o = vec4(col, 1.);
+}`;
+
+// The fog on the glass, kept at a quarter of the screen's resolution and
+// carried from frame to frame. A wipe clears a ragged stroke; the fog creeps
+// back in patches over ten seconds or so. A finger writing a message also
+// leaves oil on the glass (green channel), and fog forms thinner over oil,
+// so the writing shows again as a ghost when the glass has fogged over.
+const FOG = `#version 300 es
+precision highp float;
+uniform sampler2D uPrev;
+uniform vec2 uRes;
+uniform vec4 uSeg;          // stroke from xy to zw, in glass units
+uniform float uBrush, uDt, uInit, uOil;
+out vec4 o;
+float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float noise(vec2 p){
+  vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+  return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
+}
+void main(){
+  vec2 uv = gl_FragCoord.xy / uRes;
+  vec2 p = (gl_FragCoord.xy - .5 * uRes) / uRes.y;
+  vec4 prev = texture(uPrev, uv);
+  float fog = uInit > .5 ? 1. : prev.r;
+  float oil = uInit > .5 ? 0. : prev.g;
+  fog = min(1., fog + uDt / 10. * (.35 + 1.3 * noise(p * 5.)));
+  if (uBrush > 0.) {
+    vec2 ab = uSeg.zw - uSeg.xy, ap = p - uSeg.xy;
+    float d = length(ap - ab * clamp(dot(ap, ab) / max(dot(ab, ab), 1e-8), 0., 1.));
+    float r = uBrush * (.8 + .4 * noise(p * 30.));
+    float m = smoothstep(r, r * .55, d);
+    fog *= 1. - .92 * m;
+    oil = max(oil, uOil * m);
+  }
+  o = vec4(fog, oil, 0, 1);
+}`;
+
+function program(fs) {
+  const p = gl.createProgram();
+  for (const [type, src] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, fs]]) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    gl.attachShader(p, s);
+  }
+  gl.bindAttribLocation(p, 0, 'aPos');
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  return p;
+}
+
+let cityProg, glassProg, fogProg;
+try {
+  cityProg = program(CITY);
+  glassProg = program(GLASS);
+  fogProg = program(FOG);
+} catch (err) {
+  console.error(err);
+  fallback('the shaders did not compile here');
+}
+
+gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0);
+gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+let tex, fbo, w = 0, h = 0;
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const nw = Math.round(canvas.clientWidth * dpr), nh = Math.round(canvas.clientHeight * dpr);
+  if (nw === w && nh === h) return;
+  w = canvas.width = nw; h = canvas.height = nh;
+  if (tex) gl.deleteTexture(tex);
+  tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  const levels = Math.floor(Math.log2(Math.max(w, h))) + 1;
+  gl.texStorage2D(gl.TEXTURE_2D, levels, hasFloat ? gl.RGBA16F : gl.RGBA8, w, h);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  fbo = fbo || gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+
+  // two fog buffers, read from one and written to the other in turn
+  fw = Math.max(1, Math.round(w / 4)); fh = Math.max(1, Math.round(h / 4));
+  for (const f of fogBufs) { gl.deleteTexture(f.tex); gl.deleteFramebuffer(f.fbo); }
+  fogBufs = [0, 1].map(() => {
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, hasFloat ? gl.RGBA16F : gl.RGBA8, fw, fh);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const f = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+    return { tex: t, fbo: f };
+  });
+  fogInit = true;
+  onResized();
+}
+
+let fogBufs = [], fw = 0, fh = 0, fogInit = true;
+// One step of the fog: it creeps back by dt, and a stroke from a to b
+// (glass units, null for none) wipes it, leaving oil if oil is 1.
+function stepFog(dt, a, b, brush = BRUSH, oil = 0) {
+  const [src, dst] = fogBufs;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
+  gl.viewport(0, 0, fw, fh);
+  gl.useProgram(fogProg);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, src.tex);
+  gl.uniform1i(gl.getUniformLocation(fogProg, 'uPrev'), 1);
+  gl.uniform2f(gl.getUniformLocation(fogProg, 'uRes'), fw, fh);
+  gl.uniform4f(gl.getUniformLocation(fogProg, 'uSeg'), ...(a ? [a[0], a[1], b[0], b[1]] : [0, 0, 0, 0]));
+  gl.uniform1f(gl.getUniformLocation(fogProg, 'uBrush'), a ? brush : 0);
+  gl.uniform1f(gl.getUniformLocation(fogProg, 'uOil'), oil);
+  gl.uniform1f(gl.getUniformLocation(fogProg, 'uDt'), dt);
+  gl.uniform1f(gl.getUniformLocation(fogProg, 'uInit'), fogInit ? 1 : 0);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.activeTexture(gl.TEXTURE0);
+  fogInit = false;
+  fogBufs = [dst, src];
+}
+
+function setCommon(prog, time) {
+  gl.uniform2f(gl.getUniformLocation(prog, 'uRes'), w, h);
+  gl.uniform1f(gl.getUniformLocation(prog, 'uTime'), time);
+  gl.uniform1f(gl.getUniformLocation(prog, 'uLoop'), state.loop);
+  gl.uniform1f(gl.getUniformLocation(prog, 'uDay'), dayShown);
+}
+
+// Wipe strokes gathered since the last frame: [from, to, brush, oil].
+let strokes = [];
+
+// The fog creeps back by too little in one frame for its buffer to hold,
+// so it is stepped every tenth of a second instead; wipes go every frame.
+let fogAcc = 0;
+function advanceFog(dt) {
+  if (fogInit) stepFog(0, null);
+  fogAcc += dt;
+  if (fogAcc >= .1) { stepFog(fogAcc, null); fogAcc = 0; }
+  for (const [a, b, brush, oil] of strokes) stepFog(0, a, b, brush, oil);
+  strokes = [];
+}
+
+function draw(time, fogDt = 0) {
+  resize();
+  advanceFog(fogDt);
+  gl.viewport(0, 0, w, h);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.useProgram(cityProg);
+  setCommon(cityProg, time);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.generateMipmap(gl.TEXTURE_2D);
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.useProgram(glassProg);
+  setCommon(glassProg, time);
+  gl.uniform1i(gl.getUniformLocation(glassProg, 'uCity'), 0);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, fogBufs[0].tex);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.uniform1i(gl.getUniformLocation(glassProg, 'uFog'), 1);
+  gl.uniform1f(gl.getUniformLocation(glassProg, 'uDebug'), params.get('debug') === 'fog' ? 2 : params.has('debug') ? 1 : 0);
+  gl.uniform1f(gl.getUniformLocation(glassProg, 'uLod'), parseFloat(params.get('lod') || '0'));
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+// The panel
+const ui = document.getElementById('ui');
+const clock = document.getElementById('clock');
+const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+let start = performance.now();
+
+const lightSwitch = document.getElementById('light');
+const loopSelect = document.getElementById('loop');
+
+function syncPanel() {
+  lightSwitch.setAttribute('aria-checked', String(state.day === 1));
+  loopSelect.value = String(state.loop);
+  loopSelect.parentElement.classList.toggle('on', state.loop > 0);
+  ui.classList.toggle('looping', state.loop > 0);
+}
+let peekTimer;
+function setLoop(seconds) {
+  state.loop = seconds;
+  start = performance.now();                 // a new loop starts from its first frame
+  syncPanel();
+  ui.classList.add('peek');                  // show the new length for a moment
+  clearTimeout(peekTimer);
+  peekTimer = setTimeout(() => ui.classList.remove('peek'), 2500);
+}
+const runner = document.getElementById('runner');
+function showTime(time) {
+  if (state.loop <= 0) return;
+  clock.textContent = `${fmt(time)} / ${fmt(state.loop)}`;
+  runner.style.transform = `rotate(${time / state.loop * 360}deg)`;
+}
+function setDay(day) { state.day = day; syncPanel(); }
+
+lightSwitch.addEventListener('click', () => setDay(1 - state.day));
+loopSelect.addEventListener('change', () => { setLoop(+loopSelect.value); loopSelect.blur(); });
+addEventListener('keydown', (e) => {
+  if (e.target === loopSelect) return;
+  if (msg.mode === 'write') {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
+    if (e.key === 'Escape') { finishWrite(); return; }
+  }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === 'd' || e.key === 'D') setDay(1 - state.day);
+  if (e.key === 'l' || e.key === 'L') {
+    const lengths = [...loopSelect.options].map((o) => +o.value);
+    setLoop(lengths[(lengths.indexOf(state.loop) + 1) % lengths.length]);
+  }
+  if (e.key === 'h' || e.key === 'H') ui.classList.toggle('hidden');
+});
+syncPanel();
+
+// ---- Messages on the glass ----------------------------------------------
+// A message is the strokes of a finger on the fogged glass, replayed for
+// whoever opens the link. It travels after the # (never sent to a server):
+// strokes are simplified, rounded to a thousandth of the window's height,
+// stored as small steps and deflated. Of the timing, each stroke keeps only
+// its duration and the pause before it, tidied so nobody waits through the
+// writer's hesitations; the speed along a stroke is rebuilt from its shape
+// by the two-thirds power law, as a hand slows in tight curves.
+
+const msg = {
+  mode: 'idle',       // 'idle' | 'write' | 'play'
+  own: [],            // strokes being written: [[x, y, ms], ...]
+  cur: null,
+  data: null,         // the decoded message being played
+  play: null,         // its timeline, fitted to this screen
+  received: false,    // opened from someone's link
+};
+
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const pathLen = (pts) => pts.reduce((s, p, i) => i ? s + Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) : 0, 0);
+
+// Ramer–Douglas–Peucker: keep only the points that carry the shape.
+function simplify(pts, eps) {
+  if (pts.length < 3) return pts.slice();
+  const keep = new Uint8Array(pts.length);
+  keep[0] = keep[pts.length - 1] = 1;
+  const stack = [[0, pts.length - 1]];
+  while (stack.length) {
+    const [i, j] = stack.pop();
+    const [ax, ay] = pts[i], [bx, by] = pts[j];
+    const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+    let far = -1, farD = eps;
+    for (let k = i + 1; k < j; k++) {
+      const t = L2 ? clamp(((pts[k][0] - ax) * dx + (pts[k][1] - ay) * dy) / L2, 0, 1) : 0;
+      const d = Math.hypot(pts[k][0] - ax - t * dx, pts[k][1] - ay - t * dy);
+      if (d > farD) { farD = d; far = k; }
+    }
+    if (far >= 0) { keep[far] = 1; stack.push([i, far], [far, j]); }
+  }
+  return pts.filter((_, k) => keep[k]);
+}
+
+// Unsigned and zigzag-signed varints.
+function writer() {
+  const a = [];
+  return {
+    a,
+    u(n) { n = Math.max(0, Math.round(n)); while (n > 127) { a.push((n & 127) | 128); n = Math.floor(n / 128); } a.push(n); },
+    s(n) { n = Math.round(n); this.u(n < 0 ? -2 * n - 1 : 2 * n); },
+  };
+}
+function reader(a) {
+  let i = 0;
+  return {
+    u() { let n = 0, m = 1, b; do { b = a[i++]; if (b === undefined) throw new Error('message cut short'); n += (b & 127) * m; m *= 128; } while (b & 128); return n; },
+    s() { const n = this.u(); return n % 2 ? -(n + 1) / 2 : n / 2; },
+  };
+}
+
+async function pipeBytes(bytes, stream) {
+  return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
+}
+async function pack(bytes) {
+  let tag = 'r', data = bytes;
+  if (window.CompressionStream) {
+    try { data = await pipeBytes(bytes, new CompressionStream('deflate-raw')); tag = 'z'; } catch { data = bytes; }
+  }
+  let s = '';
+  for (const b of data) s += String.fromCharCode(b);
+  return tag + btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+async function unpack(code) {
+  const raw = atob(code.slice(1).replace(/-/g, '+').replace(/_/g, '/'));
+  const data = Uint8Array.from(raw, (c) => c.charCodeAt(0));
+  return code[0] === 'z' ? pipeBytes(data, new DecompressionStream('deflate-raw')) : data;
+}
+
+// Layout: version, day, loop, aspect ×1000, stroke count; then per stroke
+// the pause before it and its duration (centiseconds), its point count and
+// its points as steps (thousandths of the window's height).
+async function encodeMessage(raw) {
+  const out = writer();
+  out.u(1); out.u(state.day); out.u(state.loop); out.u(w / h * 1000); out.u(raw.length);
+  let prevEnd = null;
+  for (const s of raw) {
+    const t0 = s[0][2], t1 = s[s.length - 1][2];
+    const pts = simplify(s, .0015);
+    const L = pathLen(pts);
+    const gap = prevEnd === null ? 300 : clamp(t0 - prevEnd, 80, 1000);
+    const dur = Math.max(40, clamp(t1 - t0, L / 2.5 * 1000, L / .35 * 1000));
+    prevEnd = t1;
+    out.u(gap / 10); out.u(dur / 10); out.u(pts.length);
+    let px = 0, py = 0;
+    for (const [x, y] of pts) {
+      const qx = Math.round(x * 1000), qy = Math.round(y * 1000);
+      out.s(qx - px); out.s(qy - py);
+      px = qx; py = qy;
+    }
+  }
+  return pack(new Uint8Array(out.a));
+}
+async function decodeMessage(code) {
+  const r = reader(await unpack(code));
+  const version = r.u();
+  if (version !== 1) throw new Error('unknown message version');
+  const m = { day: r.u(), loop: r.u(), aspect: r.u() / 1000, strokes: [] };
+  for (let n = r.u(); n > 0; n--) {
+    const gap = r.u() / 100, dur = r.u() / 100;
+    const pts = [];
+    let x = 0, y = 0;
+    for (let k = r.u(); k > 0; k--) { x += r.s(); y += r.s(); pts.push([x / 1000, y / 1000]); }
+    m.strokes.push({ gap, dur, pts });
+  }
+  return m;
+}
+
+// When along a stroke each point is reached: a hand's speed goes as the
+// path's curvature to the power -1/3, so time per step as curvature^(1/3).
+function timesAlong(pts, dur) {
+  const n = pts.length;
+  if (n < 2) return [0];
+  const seg = [];
+  for (let i = 1; i < n; i++) seg.push(Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  const kappa = pts.map((_, i) => {
+    if (i === 0 || i === n - 1) return 1;
+    const ax = pts[i][0] - pts[i - 1][0], ay = pts[i][1] - pts[i - 1][1];
+    const bx = pts[i + 1][0] - pts[i][0], by = pts[i + 1][1] - pts[i][1];
+    const turn = Math.abs(Math.atan2(ax * by - ay * bx, ax * bx + ay * by));
+    return clamp(turn / Math.max((seg[i - 1] + seg[i]) / 2, 1e-4), 1, 200);
+  });
+  const wts = seg.map((d, i) => d * Math.cbrt((kappa[i] + kappa[i + 1]) / 2));
+  const sum = wts.reduce((a, b) => a + b, 0) || 1;
+  let acc = 0;
+  return [0, ...wts.map((x) => (acc += x) / sum * dur)];
+}
+
+// Fit a message to this screen: same place and size when it fits, smaller
+// when it does not (a wide message on a phone held upright).
+function preparePlay(m) {
+  let mx = 0, my = 0;
+  for (const s of m.strokes) for (const [x, y] of s.pts) { mx = Math.max(mx, Math.abs(x)); my = Math.max(my, Math.abs(y)); }
+  const scale = Math.min(1, (.5 * w / h - .09) / (mx + PEN), .41 / (my + PEN));
+  let t = 0;
+  const strokes = m.strokes.map((s) => {
+    t += s.gap;
+    const pts = s.pts.map(([x, y]) => [x * scale, y * scale]);
+    const st = { pts, times: timesAlong(pts, s.dur), start: t, j: 0, last: null };
+    t += s.dur;
+    return st;
+  });
+  return { strokes, T: t, scale, brush: PEN * Math.max(scale, .55), t0: performance.now(), cycle: -1 };
+}
+
+// The replay goes round: written, held, fogged over, the ghost of it shows
+// through the fog, written again. Returns how fast the fog comes back now.
+const HOLD = 4, RETURN = 8, GHOST = 3;
+function playTick(now) {
+  const P = msg.play;
+  const cycleLen = P.T + HOLD + RETURN + GHOST;
+  const t = (now - P.t0) / 1000;
+  const k = Math.floor(t / cycleLen), c = t - k * cycleLen;
+  if (k !== P.cycle) {
+    P.cycle = k;
+    for (const s of P.strokes) { s.j = 0; s.last = null; }
+  }
+  for (const s of P.strokes) {
+    const local = c - s.start;
+    if (local < 0 || s.j >= s.pts.length) continue;
+    if (!s.last) { s.last = s.pts[0]; s.j = 1; strokes.push([s.last, s.last, P.brush, 1]); }
+    while (s.j < s.pts.length && s.times[s.j] <= local) {
+      strokes.push([s.last, s.pts[s.j], P.brush, 1]);
+      s.last = s.pts[s.j++];
+    }
+    if (s.j < s.pts.length) {
+      const a = s.pts[s.j - 1], b = s.pts[s.j];
+      const f = (local - s.times[s.j - 1]) / Math.max(s.times[s.j] - s.times[s.j - 1], 1e-4);
+      const q = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+      strokes.push([s.last, q, P.brush, 1]);
+      s.last = q;
+    }
+  }
+  return c < P.T + HOLD ? 0 : 3;
+}
+
+// Wipe the strokes written so far back onto fresh fog.
+function redrawOwn() {
+  fogInit = true;
+  for (const s of msg.own) for (let i = 0; i < s.length; i++) strokes.push([s[Math.max(0, i - 1)], s[i], PEN, 1]);
+}
+
+function onResized() {
+  if (msg.mode === 'write') redrawOwn();
+  if (msg.mode === 'play' && msg.data) msg.play = preparePlay(msg.data);
+  syncDock();
+}
+
+const dock = document.getElementById('dock');
+const pen = document.getElementById('pen');
+const rotateHint = document.getElementById('rotate');
+const toastEl = document.getElementById('toast');
+function syncDock() {
+  dock.hidden = msg.mode === 'idle';
+  dock.dataset.mode = msg.mode === 'write' ? 'write' : msg.received ? 'received' : 'preview';
+  pen.setAttribute('aria-pressed', String(msg.mode === 'write'));
+  for (const b of dock.querySelectorAll('[data-act="undo"], [data-act="clear"]')) b.disabled = !msg.own.length;
+  rotateHint.hidden = !(msg.mode === 'play' && msg.play && msg.play.scale < .75 && w < h);
+}
+let toastTimer;
+function toast(text) {
+  toastEl.textContent = text;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1800);
+}
+
+function enterWrite(fresh) {
+  if (fresh) msg.own = [];
+  msg.mode = 'write';
+  msg.play = null;
+  msg.received = false;
+  redrawOwn();
+  syncDock();
+}
+async function finishWrite() {
+  if (!msg.own.length) {
+    msg.mode = 'idle';
+    history.replaceState(null, '', location.pathname + location.search);
+    fogInit = true;
+    syncDock();
+    return;
+  }
+  const code = await encodeMessage(msg.own);
+  history.replaceState(null, '', '#m=' + code);
+  await startPlay(code);
+}
+async function startPlay(code) {
+  const m = await decodeMessage(code);
+  msg.data = m;
+  msg.mode = 'play';
+  fogInit = true;
+  msg.play = preparePlay(m);
+  syncDock();
+  console.log(`message: ${m.strokes.length} strokes, ${code.length} characters`);
+  return m;
+}
+function undo() { msg.own.pop(); redrawOwn(); syncDock(); }
+
+async function share() {
+  if (!msg.received) {
+    // day, night and the loop may have changed since; take them as they are now
+    history.replaceState(null, '', '#m=' + await encodeMessage(msg.own));
+  }
+  const url = location.href;
+  if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+    try { await navigator.share({ url, title: 'Messages' }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  try { await navigator.clipboard.writeText(url); toast('Link copied'); } catch { prompt('Copy this link', url); }
+}
+
+dock.addEventListener('click', (e) => {
+  const act = e.target.closest('button')?.dataset.act;
+  if (act === 'undo') undo();
+  if (act === 'clear') { msg.own = []; redrawOwn(); syncDock(); }
+  if (act === 'done') finishWrite();
+  if (act === 'edit') enterWrite(false);
+  if (act === 'share') share();
+  if (act === 'own') { history.replaceState(null, '', location.pathname + location.search); enterWrite(true); }
+});
+pen.addEventListener('click', () => {
+  if (msg.mode === 'write') finishWrite();
+  else enterWrite(msg.received);
+});
+
+// Wiping: drag across the glass with the mouse or a finger. While writing,
+// the strokes are kept, and leave oil.
+const toGlass = (e) => {
+  const dpr = canvas.width / canvas.clientWidth;
+  return [(e.clientX * dpr - .5 * w) / h, (h - e.clientY * dpr - .5 * h) / h];
+};
+let wiping = null;
+canvas.addEventListener('pointerdown', (e) => {
+  wiping = toGlass(e);
+  const writing = msg.mode === 'write';
+  if (writing) { msg.cur = [[...wiping, e.timeStamp]]; msg.own.push(msg.cur); }
+  strokes.push([wiping, wiping, writing ? PEN : BRUSH, writing ? 1 : 0]);
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!wiping) return;
+  const p = toGlass(e);
+  if (Math.hypot(p[0] - wiping[0], p[1] - wiping[1]) < .002) return;
+  const writing = msg.mode === 'write' && msg.cur;
+  if (writing) msg.cur.push([...p, e.timeStamp]);
+  strokes.push([wiping, p, writing ? PEN : BRUSH, writing ? 1 : 0]);
+  wiping = p;
+});
+for (const type of ['pointerup', 'pointercancel']) {
+  canvas.addEventListener(type, () => { wiping = null; msg.cur = null; syncDock(); });
+}
+
+// A message in the link: take its day, night and loop, and play it.
+async function openLink() {
+  const code = location.hash.startsWith('#m=') ? location.hash.slice(3) : '';
+  if (!code) return false;
+  try {
+    resize();
+    msg.received = true;
+    const m = await startPlay(code);
+    state.day = dayShown = m.day ? 1 : 0;
+    if (m.loop !== state.loop) setLoop(m.loop);
+    syncPanel();
+    return true;
+  } catch (err) {
+    console.warn('could not read the message', err);
+    msg.received = false; msg.mode = 'idle'; syncDock();
+    return false;
+  }
+}
+
+// ?demo writes "I ♡ U" with a pretend hand, through the whole journey a
+// real message takes: recorded, encoded, decoded, fitted and replayed.
+function demoStrokes() {
+  const out = [];
+  let ms = 0;
+  const stroke = (f, n) => { const s = []; for (let i = 0; i <= n; i++) { s.push([...f(i / n), ms]); ms += 12; } out.push(s); ms += 450; };
+  stroke((k) => [-.42, .13 - .26 * k], 22);
+  stroke((k) => { const a = 2 * Math.PI * k; return [.0085 * 16 * Math.sin(a) ** 3, .0085 * (13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a)) + .01]; }, 70);
+  stroke((k) => [.26 + .16 * k, .13 - .26 * (1 - (2 * k - 1) ** 4)], 40);
+  return out;
+}
+
+if (fixedTime !== null) {
+  if (!params.has('panel')) ui.classList.add('hidden');
+  const time = state.loop > 0 ? fixedTime % state.loop : fixedTime;
+  showTime(time);
+  if (params.has('peek')) ui.classList.add('peek');
+  // ?wipe: a test stroke, a loose zigzag as a hand would make, then
+  // ?wipe=4 lets the fog creep back for that many seconds
+  if (params.has('wipe')) {
+    resize();
+    stepFog(0, null);
+    const pts = [];
+    for (let i = 0; i <= 60; i++) {
+      const k = i / 60;
+      pts.push([-.45 + .7 * k, .05 + .12 * Math.sin(k * 9.4) - .1 * k]);
+    }
+    for (let i = 1; i < pts.length; i++) stepFog(0, pts[i - 1], pts[i]);
+    const back = parseFloat(params.get('wipe') || '0');
+    for (let s = 0; s < back * 10; s++) stepFog(.1, null);
+  }
+  // ?demo, or a #m= link, with &msgt=3 to show the replay 3 seconds in
+  (async () => {
+    resize();
+    if (params.has('demo')) {
+      msg.own = demoStrokes();
+      if (params.has('writing')) { msg.mode = 'write'; redrawOwn(); syncDock(); }
+      else { await finishWrite(); console.log('link ' + location.hash); }
+    } else {
+      await openLink();
+    }
+    if (msg.mode === 'play') {
+      msg.play.t0 = 0;
+      const until = parseFloat(params.get('msgt') || '0');
+      for (let s = 0; s <= until + 1e-6; s += 1 / 30) advanceFog(playTick(s * 1000) / 30);
+    }
+    if (!params.has('panel')) { dock.hidden = true; rotateHint.hidden = true; }
+    draw(time);
+    document.title += ' (ready)';
+  })();
+} else {
+  openLink();
+  addEventListener('hashchange', openLink);
+  let last = performance.now();
+  const frame = (now) => {
+    const dt = Math.min((now - last) / 1000, .1);
+    last = now;
+    dayShown += (state.day - dayShown) * Math.min(1, dt * 2.5);   // ease between night and day
+    if (Math.abs(state.day - dayShown) < .001) dayShown = state.day;
+    let time = (now - start) / 1000;
+    if (state.loop > 0) time %= state.loop;
+    showTime(time);
+    // the fog holds still while someone writes; a replay sets its own pace
+    const fogRate = msg.mode === 'write' ? 0 : msg.mode === 'play' && msg.play ? playTick(now) : 1;
+    draw(time, dt * fogRate);
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
