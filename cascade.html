@@ -1,0 +1,60 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ararat · The upper landing</title><style>
+html,body{margin:0;overflow:hidden;background:#234d78}#enter{position:absolute;right:clamp(16px,3vw,42px);top:clamp(16px,3vw,42px);border:1px solid #fff9;background:#112337cc;pointer-events:auto;padding:12px 19px}#enter:hover{background:#20354d}#enter:disabled{opacity:.75}#alert{position:absolute;top:24%;left:50%;transform:translateX(-50%);padding:12px 18px;border-radius:12px;background:#102e47ed;max-width:90vw}h1{max-width:calc(100% - 109px)}aside button:last-child{font:bold italic 19px Georgia}dialog a{color:#185b86}dialog{background:#faf7ef!important;color:#152638!important}dialog button{margin:0 0 8px 8px}
+@media(max-width:540px){#enter{right:12px;padding:10px 14px}h1{font-size:24px!important}header small{font-size:8px!important;letter-spacing:.12em}header{padding-top:22px!important}}
+*{box-sizing:border-box}main{font:14px system-ui;color:black}section{position:relative;height:100dvh;min-height:300px;overflow:hidden;background:#234d78;color:white;isolation:isolate}canvas{display:block;cursor:grab;touch-action:none;width:100%;height:100%}canvas:active{cursor:grabbing}header,footer{position:absolute;inset:0 0 auto;pointer-events:none;padding:clamp(16px,3vw,42px);background:linear-gradient(#07152877,transparent)}h1{font:normal clamp(27px,3.8vw,55px)/1.1 Georgia,serif;letter-spacing:-.04em;margin:6px 0 0}small{font-size:10px;letter-spacing:.18em;font-weight:650}footer{inset:auto 0 0;background:linear-gradient(transparent,#07152896);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}nav,aside{pointer-events:auto;display:flex;gap:4px;align-items:center;backdrop-filter:blur(12px);padding:4px;background:#112337cc;border-radius:30px}button{font:600 13px system-ui;background:transparent;color:white;border:none;padding:11px 15px;border-radius:24px;cursor:pointer}button:hover{background:#ffffff30}button.active{background:#f8efe2;color:#172739}aside button{width:40px;padding:10px 0;font-size:16px}#tip{font-size:12px;letter-spacing:.02em;text-shadow:0 1px 4px #000}dialog{color:CanvasText;background:Canvas;font:14px/1.55 system-ui;width:min(450px,92vw);padding:24px;border:none;border-radius:18px}dialog::backdrop{background:#10192488}dialog button{background:#183651;float:right}dialog button:hover{background:#254962}a{color:LinkText}#fail{position:absolute;left:10%;top:45%;padding:20px;background:#16344c}#fail a{color:white}@media(max-width:770px){#tip{display:none}footer{justify-content:center;padding:12px;gap:5px}button{padding:10px;font-size:12px}aside button{width:34px;font-size:14px}}@media(max-height:480px){h1{font-size:23px}header,footer{padding:10px}}
+</style></head><body><main><section><canvas tabindex="0" aria-label="360° view of Yerevan. Drag or use the arrow keys to look around."></canvas><header><small>YEREVAN &nbsp; / &nbsp; APRIL MORNING · 360°</small><h1>Ararat from the Cascade</h1></header><button id="enter" hidden>Enter VR</button><div id="alert" role="status" hidden></div><footer><nav><button class="active">Ararat</button><button>Turn uphill</button><button>Pool</button></nav><span id="tip">Drag to look around · Scroll to zoom</span><aside><button aria-label="Zoom out">−</button><button aria-label="Zoom in">+</button><button aria-label="Information and credits">i</button></aside></footer><div id="fail">Loading panorama… &nbsp; <a href="cascade-assets/cascade.jpg">Open JPEG</a></div></section><dialog><button onclick="this.closest('dialog').close()">Close</button><b>Upper landing · April morning</b><p>At the end of the 35 mm walk, 1.65 m above the paving. The rising gardens, museum arcades and unfinished upper levels are reconstructed from mapped paths and photographs. Their dimensions and planting are approximate. Most building heights are estimates.</p><a href="cascade-assets/cascade.jpg" download>Mono JPEG · 8192 × 4096</a><br><a download href="cascade-assets/cascade-stereo.jpg">Stereo JPEG · 6144 × 6144</a><br>Left eye above right · 64 mm eye separation<p id="xr"></p><p>Blender Cycles · Three.js r187. <a href="https://cca.am/Your-event-at-CCA">Three Divers</a> by David Martin. Reference photographs by <a href="https://commons.wikimedia.org/wiki/File:Mount_Ararat_and_the_Yerevan_skyline_in_spring_from_the_Cascade.jpg">Serouj Ourishian</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>) and <a href="https://commons.wikimedia.org/wiki/File:View_of_Yerevan_and_Mount_Ararat_from_Cafesjian_Museum_of_Art.JPG">Serouj</a> (CC BY-SA 3.0). <a href="https://commons.wikimedia.org/wiki/File:Cascade_Yerevan_55.jpg">Stairs</a> and <a href="https://commons.wikimedia.org/wiki/File:Yerevan-Cascade-26-Baustelle-2019-gje.jpg">upper construction</a> on Commons informed the uphill view.</p><p><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>, ODbL. Produced using Copernicus WorldDEM-30 © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018 provided under COPERNICUS by the European Union and ESA, all rights reserved.</p></dialog></main>
+<script type="module">
+const $=q=>document.querySelector(q),canvas=$('canvas'),buttons=[...document.querySelectorAll('nav button')],tools=document.querySelectorAll('aside button');tools[2].onclick=()=>$('dialog').showModal();
+const enter=$('#enter'), xr=$('#xr'), banner=$('#alert');
+function message(text){banner.textContent=text;banner.hidden=false;setTimeout(()=>banner.hidden=true,6500)}
+async function available(){
+ const policy=document.permissionsPolicy||document.featurePolicy;
+ if(!isSecureContext){xr.textContent='Open this page over HTTPS to use WebXR.';return false}
+ if(policy?.allowsFeature?.('xr-spatial-tracking')===false){xr.textContent='This embedded frame blocks VR. Open the standalone page in Quest Browser.';return false}
+ if(navigator.xr){try{if(await navigator.xr.isSessionSupported('immersive-vr'))return true}catch{}}
+ xr.textContent='Immersive VR is unavailable here. Open the standalone page in Quest Browser to enter VR.';return false
+}
+const vrReady=available();
+try{
+const T=await import('./cascade-assets/three.module.js'),renderer=new T.WebGLRenderer({canvas,antialias:false}),scene=new T.Scene(),camera=new T.PerspectiveCamera(59,1,.1,200);renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+const tex=await new T.TextureLoader().loadAsync('./cascade-assets/cascade.jpg');tex.colorSpace=T.SRGBColorSpace;tex.generateMipmaps=false;tex.minFilter=T.LinearFilter;tex.wrapS=T.RepeatWrapping;let g=new T.SphereGeometry(70,128,80);g.scale(-1,1,1);let sphere=new T.Mesh(g,new T.MeshBasicMaterial({map:tex}));sphere.rotation.y=-Math.PI/2;scene.add(sphere);
+let yaw=0,pitch=-9,drag=null,rad=Math.PI/180;function draw(){if(renderer.xr.isPresenting)return;pitch=Math.max(-89,Math.min(89,pitch));camera.rotation.set(pitch*rad,-yaw*rad,0,'YXZ');camera.updateProjectionMatrix();renderer.render(scene,camera)}
+function resize(){if(renderer.xr.isPresenting)return;let w=canvas.clientWidth,h=canvas.clientHeight;camera.aspect=w/h;renderer.setSize(w,h,false);draw()}new ResizeObserver(resize).observe(canvas);resize();$('#fail').hidden=true;
+buttons.forEach((b,i)=>b.onclick=()=>{[yaw,pitch,camera.fov]=[[0,-9,59],[162,8,75],[-25,-25,68]][i];buttons.forEach(k=>k.classList.toggle('active',k===b));draw()});function free(){buttons.forEach(b=>b.classList.remove('active'))}
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,yaw,pitch]};canvas.onlostpointercapture=()=>drag=null;canvas.onpointermove=e=>{if(!drag)return;let k=camera.fov/canvas.clientHeight;yaw=drag[2]+(drag[0]-e.clientX)*k;pitch=drag[3]+(e.clientY-drag[1])*k;free();draw()};function zoom(d){camera.fov=Math.max(29,Math.min(100,camera.fov+d));draw()}tools[0].onclick=()=>zoom(8);tools[1].onclick=()=>zoom(-8);canvas.onwheel=e=>{e.preventDefault();zoom(Math.sign(e.deltaY)*4)};canvas.onkeydown=e=>{if(!e.key.startsWith('Arrow'))return;e.preventDefault();free();yaw+=e.key==='ArrowLeft'?-6:e.key==='ArrowRight'?6:0;pitch+=e.key==='ArrowUp'?5:e.key==='ArrowDown'?-5:0;draw()};
+
+if(await vrReady){
+ enter.hidden=false;enter.disabled=true;enter.textContent='Loading VR…';xr.textContent='Loading the top-bottom stereo panorama.';
+ renderer.xr.enabled=true;renderer.xr.setReferenceSpaceType('local');
+ const eyes=[];
+ async function prepare(){
+  try{
+   const stereo=await new T.TextureLoader().loadAsync('cascade-assets/cascade-stereo.jpg');stereo.colorSpace=T.SRGBColorSpace;stereo.wrapS=T.RepeatWrapping;stereo.generateMipmaps=false;stereo.minFilter=T.LinearFilter;
+   for(let i=0;i<2;i++){
+    const geom=g.clone(),uv=geom.attributes.uv;
+    for(let j=0;j<uv.count;j++)uv.setY(j,(uv.getY(j)*.9996+.0002+(1-i))*.5);
+    const eye=new T.Mesh(geom,new T.MeshBasicMaterial({map:stereo,depthWrite:false}));eye.rotation.y=sphere.rotation.y;eye.layers.set(i+1);eye.frustumCulled=false;eye.visible=false;
+
+    scene.add(eye);eyes.push(eye)
+   }
+   renderer.initTexture(stereo);enter.textContent='Enter VR';xr.textContent='Stereo is ready. Select Enter VR and look around from a fixed point. Use the headset menu to exit.';
+  }catch(e){enter.textContent='Retry VR';message('Could not load the stereo image. You can still look around in mono.');console.error(e)}finally{enter.disabled=false}
+ }
+ renderer.xr.addEventListener('sessionend',()=>{
+  renderer.setAnimationLoop(null);sphere.visible=true;eyes.forEach(o=>o.visible=false);camera.position.set(0,0,0);camera.near=.1;camera.far=200;enter.disabled=false;enter.textContent='Enter VR';requestAnimationFrame(resize)
+ });
+ enter.onclick=async()=>{
+  enter.disabled=true;
+  if(!eyes.length){await prepare();return}
+  let session;
+  try{
+   session=await navigator.xr.requestSession('immersive-vr');
+   await renderer.xr.setSession(session);sphere.visible=false;eyes.forEach(o=>o.visible=true);
+   renderer.setAnimationLoop(()=>{const views=renderer.xr.getCamera().cameras;eyes.forEach((o,i)=>{if(views[i])o.position.setFromMatrixPosition(views[i].matrixWorld)});renderer.render(scene,camera)});
+   enter.textContent='In VR';
+  }catch(e){if(session)await session.end().catch(()=>{});enter.disabled=false;message('Could not enter VR. Check headset permissions and try again.');console.error(e)}
+ };
+ await prepare()
+}
+}catch(e){$('#fail').firstChild.textContent='Could not load the 3D viewer. ';console.error(e)}
+</script></body></html>
