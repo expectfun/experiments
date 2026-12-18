@@ -183,7 +183,7 @@ function zoneOf(p) {
 const game = createGame({ scene, world, camera, player, zoneAt: (p) => zoneOf(p)?.name ?? '' });
 portals.onBeforeView = (depth) => game.onBeforeView(depth);
 window.__game = game;
-const vr = setupVR({ renderer, scene, camera, player, portals, game, moveBy, globalUniforms, onEnd: () => resize() });
+const vr = setupVR({ renderer, scene, camera, player, portals, game, moveBy, globalUniforms, onEnd: () => resize(), sound: { start: startHum, toggle: toggleHum } });
 
 // stereo preview: two eye cameras side by side, rendered exactly like the headset path
 const eyeL = new THREE.PerspectiveCamera(), eyeR = new THREE.PerspectiveCamera();
@@ -229,8 +229,19 @@ function updateHud() {
 
 // ── fluorescent hum ──
 let audio;
+// Browsers only allow audio after a user gesture: the click that enters the game,
+// the Enter VR button, or a controller trigger. M (or B in VR) mutes.
+let muted = false;
+function toggleHum() {
+  if (!audio) return startHum();
+  muted = !muted;
+  muted ? audio.suspend() : audio.resume();
+}
 function startHum() {
-  if (audio) return;
+  if (audio) {
+    if (!muted && audio.state !== 'running') audio.resume();
+    return;
+  }
   audio = new AudioContext();
   const out = audio.createGain();
   out.gain.value = 0.05;
@@ -274,7 +285,7 @@ document.addEventListener('pointerlockchange', () => {
   overlay.style.display = document.pointerLockElement === renderer.domElement ? 'none' : 'flex';
 });
 addEventListener('keydown', (e) => {
-  if (e.code === 'KeyM' && audio) audio.state === 'running' ? audio.suspend() : audio.resume();
+  if (e.code === 'KeyM') toggleHum();
 });
 
 // ── loop ──

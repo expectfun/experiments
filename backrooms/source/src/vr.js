@@ -12,7 +12,7 @@ const EYE = 1.6;
 const RT_SCALE = 0.6; // portal images per eye, relative to the eye's resolution
 const Y = new THREE.Vector3(0, 1, 0);
 
-export function setupVR({ renderer, scene, camera, player, portals, game, moveBy, globalUniforms, onEnd }) {
+export function setupVR({ renderer, scene, camera, player, portals, game, moveBy, globalUniforms, onEnd, sound }) {
   const xr = renderer.xr;
   xr.enabled = true;
   xr.setReferenceSpaceType('local-floor');
@@ -22,6 +22,7 @@ export function setupVR({ renderer, scene, camera, player, portals, game, moveBy
   const button = VRButton.createButton(renderer);
   button.id = 'vrbutton';
   document.body.appendChild(button);
+  button.addEventListener('click', () => sound.start());
   // only show the button when there is a headset to enter
   if (!navigator.xr) button.remove();
   else navigator.xr.isSessionSupported('immersive-vr').then((ok) => { if (!ok) button.remove(); }, () => button.remove());
@@ -66,6 +67,7 @@ export function setupVR({ renderer, scene, camera, player, portals, game, moveBy
       c.clear();
       if (hands.right === c) game.setFlashlight(null);
     });
+    c.addEventListener('selectstart', () => sound.start()); // a trigger press also counts as a gesture
     rig.add(c);
   }
 
@@ -111,6 +113,7 @@ export function setupVR({ renderer, scene, camera, player, portals, game, moveBy
     portals.maxRenders = 4; // per eye
     xr.setFoveation(1);
     document.getElementById('overlay').style.display = 'none';
+    sound.start();
   });
   xr.addEventListener('sessionend', () => {
     active = false;
@@ -185,7 +188,8 @@ export function setupVR({ renderer, scene, camera, player, portals, game, moveBy
 
     for (const id of input.edges) {
       if (id === 'right0') game.action('uv');
-      if (id === 'right4' || id === 'right5') game.action('interact');
+      if (id === 'right4') game.action('interact');
+      if (id === 'right5') sound.toggle();
       if (id === 'left0' || id === 'left4' || id === 'left5') game.action('journal');
     }
 
@@ -197,7 +201,7 @@ export function setupVR({ renderer, scene, camera, player, portals, game, moveBy
     beam.visible = s.uv;
     if (s.card) drawPaper(s.card.title, s.card.text);
     else if (s.journalOpen) drawPaper(`notes ${s.collected.size}/6`, game.journalText());
-    else drawPaper(`notes ${s.collected.size}/6`, game.hint() || 'trigger (right): violet light\nA: close / interact\ntrigger (left): notes');
+    else drawPaper(`notes ${s.collected.size}/6`, game.hint() || 'trigger (right): violet light\nA: close / interact\ntrigger (left): notes\nB: sound on / off');
     paper.visible = !!(s.card || s.journalOpen || game.hint());
 
     const eyes = xr.getCamera().cameras;
