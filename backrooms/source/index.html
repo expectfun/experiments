@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Level 0 — Non-Euclidean</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: crosshair; }
+  canvas { display: block; }
+  #overlay {
+    position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at center, rgba(40,34,12,.55), rgba(0,0,0,.85));
+    color: #e9dca0; font: 15px/1.6 "Courier New", monospace; letter-spacing: .08em; text-align: center; cursor: pointer;
+  }
+  #overlay h1 { font-size: 44px; letter-spacing: .3em; margin: 0 0 6px; font-weight: normal; text-shadow: 0 0 18px rgba(255,230,140,.5); }
+  #overlay .hint { opacity: .7; margin-top: 26px; }
+  #hud { position: fixed; left: 22px; bottom: 18px; color: rgba(255,240,190,.75); font: 13px "Courier New", monospace; letter-spacing: .25em; pointer-events: none; text-shadow: 0 0 6px #000; }
+  #sub { letter-spacing: .08em; opacity: .8; margin-top: 4px; }
+  #status { position: fixed; right: 22px; top: 18px; color: rgba(255,240,190,.6); font: 12px "Courier New", monospace; letter-spacing: .12em; pointer-events: none; text-shadow: 0 0 6px #000; }
+  #status b { font-weight: normal; }
+  #status b.uv { color: #c9a6ff; text-shadow: 0 0 8px #8a4dff; }
+  #hint { position: fixed; left: 0; right: 0; bottom: 64px; text-align: center; color: #9effd9; font: 15px "Courier New", monospace; letter-spacing: .12em; pointer-events: none; text-shadow: 0 0 10px #2bffb0; }
+  #notecard, #journal {
+    position: fixed; background: #e9e2cc; color: #2a2833; box-shadow: 0 20px 60px rgba(0,0,0,.6);
+    font: 19px/1.5 "Bradley Hand", "Segoe Print", "Comic Sans MS", cursive; pointer-events: none;
+    opacity: 0; transition: opacity .6s, transform .6s;
+  }
+  #notecard { right: 40px; top: 50%; width: 360px; padding: 26px 30px; transform: translateY(-46%) rotate(1.5deg); }
+  #notecard.on { opacity: 1; transform: translateY(-50%) rotate(-1deg); }
+  #journal { left: 50%; top: 50%; width: 560px; max-height: 80vh; overflow: hidden; padding: 24px 34px; transform: translate(-50%, -48%); font-size: 15px; }
+  #journal.on { opacity: 1; transform: translate(-50%, -50%); }
+  #journal h2 { margin: 0 0 8px; font: 14px "Courier New", monospace; letter-spacing: .3em; text-transform: uppercase; opacity: .6; }
+  #journal .entry { margin: 10px 0; } #journal .missing { opacity: .35; }
+  .num { font: 11px "Courier New", monospace; letter-spacing: .2em; opacity: .55; text-transform: uppercase; margin-bottom: 6px; }
+  .close { font: 11px "Courier New", monospace; letter-spacing: .15em; opacity: .5; margin-top: 14px; }
+  #ending { position: fixed; inset: 0; background: #000; color: #e9dca0; display: none; flex-direction: column; align-items: center; justify-content: center; font: 22px/1.4 "Bradley Hand", "Segoe Print", cursive; cursor: pointer; z-index: 10; }
+  #ending.on { display: flex; animation: fade 2s both; }
+  #ending p { margin: 4px; opacity: 0; animation: fade 2s both; }
+  #ending .small { font: 13px "Courier New", monospace; letter-spacing: .3em; opacity: .7; }
+  @keyframes fade { from { opacity: 0 } to { opacity: 1 } }
+</style>
+</head>
+<body>
+<div id="overlay">
+  <h1>LEVEL 0</h1>
+  <div>you noclipped out of reality. the rooms here don't add up.</div>
+  <div class="hint">click to enter · WASD walk · shift run · F violet light · J notes · E read/close · M mute</div>
+  <div class="hint" style="margin-top:8px">someone left notes. start near where you're standing.</div>
+</div>
+<div id="hud"><div id="zone"></div><div id="sub"></div></div>
+<script src="dist/app.js"></script>
+</body>
+</html>

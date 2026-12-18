@@ -14,3 +14,4 @@ It's not meant to create useful products, it's meant to test the limits of small
 
 - [Well of Gravities](well/): an endless square shaft of staircases with two gravities, baked from Blender Cycles into a real-time WebGL / WebXR experience.
 - [Möbius Strip](strip/): a walkable 3D / WebXR non-orientable architectural bridge with a frosted-glass floor, asymmetric landmarks, and glowing footprints under an open twilight horizon.
+- [Level 0 · Non-Euclidean Backrooms](backrooms/): a walkable desktop / WebXR Backrooms with portals that don't add up: a closet bigger inside, an endless corridor, a loop with three corners, an upside-down pool, a Penrose staircase, and six notes in your own handwriting. Built by Opus 5.5 in Happy.

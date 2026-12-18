@@ -1,0 +1,17 @@
+{
+  "name": "backrooms",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "bun build src/main.js --outfile dist/app.js --format iife --minify",
+    "watch": "bun build src/main.js --outfile dist/app.js --format iife --watch",
+    "shot": "bun tools/shot.mjs",
+    "walk": "bun tools/walk.mjs",
+    "play": "bun tools/play.mjs",
+    "serve": "bun tools/serve.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "^1.66.1",
+    "three": "^0.187.0"
+  }
+}
