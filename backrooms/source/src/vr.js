@@ -50,7 +50,14 @@ export function setupVR({ renderer, scene, camera, player, portals, game, moveBy
   paperCanvas.height = 680;
   const paperTex = new THREE.CanvasTexture(paperCanvas);
   paperTex.colorSpace = THREE.SRGBColorSpace;
-  const paper = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.266), new THREE.MeshBasicMaterial({ map: paperTex, color: 0xb8b2a0 }));
+  // the paper draws on top of everything, so it never sinks into a wall and stays readable through the ending fade
+  const paper = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.266), new THREE.MeshBasicMaterial({ map: paperTex, color: 0xb8b2a0, depthTest: false }));
+  paper.renderOrder = 1000;
+  // the ending: the world fades to black around your head
+  const fade = new THREE.Mesh(new THREE.SphereGeometry(0.3, 24, 12), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: 0, side: THREE.BackSide, depthTest: false, depthWrite: false }));
+  fade.renderOrder = 999;
+  fade.visible = false;
+  camera.add(fade);
   paper.position.set(0, 0.07, -0.1);
   paper.rotation.x = -0.9;
   let paperKey = '';
@@ -106,6 +113,7 @@ export function setupVR({ renderer, scene, camera, player, portals, game, moveBy
   const hPrev = new THREE.Vector3();
   let hValid = false;
   xr.addEventListener('sessionstart', () => {
+    game.setInteractKey('A');
     active = true;
     hValid = false;
     rig.add(camera);
@@ -116,6 +124,8 @@ export function setupVR({ renderer, scene, camera, player, portals, game, moveBy
     sound.start();
   });
   xr.addEventListener('sessionend', () => {
+    game.setInteractKey('E');
+    fade.visible = false;
     active = false;
     rig.remove(camera);
     portals.maxDepth = 5;
@@ -199,6 +209,9 @@ export function setupVR({ renderer, scene, camera, player, portals, game, moveBy
     // the paper in your left hand: the latest note, the journal, or a hint
     const s = game.state;
     beam.visible = s.uv;
+    const target = s.ended ? 0.94 : 0;
+    fade.material.opacity += (target - fade.material.opacity) * Math.min(1, dt * (s.ended ? 0.6 : 3));
+    fade.visible = fade.material.opacity > 0.01;
     if (s.card) drawPaper(s.card.title, s.card.text);
     else if (s.journalOpen) drawPaper(`notes ${s.collected.size}/6`, game.journalText());
     else drawPaper(`notes ${s.collected.size}/6`, game.hint() || 'trigger (right): violet light\nA: close / interact\ntrigger (left): notes\nB: sound on / off');

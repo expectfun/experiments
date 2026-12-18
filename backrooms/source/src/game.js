@@ -45,6 +45,7 @@ export function createGame({ scene, world, camera, player, zoneAt }) {
     journalOpen: false,
   };
   let flash = null; // in VR the flashlight is the right controller
+  let interactKey = 'E'; // 'A' in VR
 
   // ── paper notes ──
   function paperTexture(seed) {
@@ -380,7 +381,7 @@ export function createGame({ scene, world, camera, player, zoneAt }) {
     const glitch = state.uv && zone === 'THE HALL';
     status.innerHTML = `notes ${state.collected.size}/6 &nbsp;·&nbsp; UV <b class="${state.uv ? 'uv' : ''}">${state.uv ? (glitch ? 'no signal' : 'on') : 'off'}</b> [F] &nbsp;·&nbsp; journal [J]`;
     hint.textContent = state.collected.size === 6
-      ? (nearEnding() ? 'Leave the first note here. [E]' : 'Go back to where you started.')
+      ? (nearEnding() ? `Leave the first note here. [${interactKey}]` : 'Go back to where you started.')
       : '';
   }
 
@@ -394,7 +395,8 @@ export function createGame({ scene, world, camera, player, zoneAt }) {
 
   renderJournal();
   const setFlashlight = (o) => { flash = o; };
+  const setInteractKey = (k) => { interactKey = k; };
   const journalText = () => noteText(0, state.playthrough)
     .map((t, i) => `${i + 1}. ${TITLES[i]}: ${state.collected.has(i) ? t.split('\n')[0] : '— — —'}`).join('\n\n');
-  return { state, update, onCross, onBeforeView, action, setFlashlight, journalText, hint: () => hint.textContent };
+  return { state, update, onCross, onBeforeView, action, setFlashlight, setInteractKey, journalText, hint: () => hint.textContent };
 }
