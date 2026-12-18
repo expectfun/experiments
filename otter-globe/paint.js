@@ -18,19 +18,28 @@ export function coast(){
  return soft(c,6);
 }
 export function shore(){
- const c=draw(1024,1024);c.fillStyle=stops(c.createLinearGradient(0,0,0,1024),['#173d5f','#33bdb6','#6ad9ce']);c.fillRect(0,0,1024,1024);
- for(let i=0;i<630;i++)oval(c,rand()*1024,rand()*1024,rand()*37,rand()*4,'#dafbf518');
- for(const [dy,color] of [[-56,'#abfff42a'],[-31,'#ffffff7a'],[-27,'#63c5bd'],[-14,'#d9f9ed'],[-8,'#e2ba93'],[0,'#ffe1ad']]){c.beginPath();c.moveTo(0,1024);for(let x=0;x<=1024;x+=4)c.lineTo(x,364+dy+44*Math.cos(x*.012)+15*Math.sin(x*.034)+rand()*6);c.lineTo(1024,1024);c.fillStyle=color;c.fill()}
- for(let i=0;i<3600;i++)oval(c,rand()*1024,380+rand()*660,rand()*3,rand()*2,rand()<.5?'#93585335':'#ffffff59');
- for(let j=0;j<25;j++){
-  let x=rand()*1024,y=405+rand()*620;
-  for(let k=0;k<6;k++){
-   let a=x+rand()*90,b=y+rand()*54,r=7+rand()*34;
-   oval(c,a+3,b+8,r*1.2,r*.87,'#6e463c44');oval(c,a,b,r,r*.8,radial(c,a-r*.38,b-r*.5,r*1.4,'#b8a7a1','#766b75','#3b4259'),rand());
-  }
-  for(let k=0;k<32;k++)oval(c,x+rand()*68,y+rand()*38,2+rand()*5,6+rand()*21,['#509164','#275458','#9fbc60'][k%3],rand()*3);
+ // Six world units across, centred beneath the viewer. A single outline
+ // defines the sand, wet edge, breakers and shallow water.
+ const c=draw(1024,1024),rim=[];
+ for(let i=0;i<720;i++){
+  const a=i*Math.PI/360,r=308+14*Math.cos(5*a)+10*Math.sin(9*a)+4*Math.cos(21*a)+rand()*3;
+  rim.push([510+1.1*r*Math.cos(a),640+.99*r*Math.sin(a)]);
  }
- return soft(c,3);
+ c.beginPath();for(const [x,y] of rim)c.lineTo(x,y);c.closePath();
+ c.fillStyle='#f6d5a5';c.fill();c.lineJoin='round';
+ for(const [width,style] of [[234,'#298d9a37'],[176,'#2cb1b644'],[123,'#35c4bd96'],[87,'#61dbcfcc'],[55,'#b8f7e9'],[46,'#69cfbf'],[34,'#ecfff5'],[22,'#d4aa8c'],[10,'#e5b891']]){c.lineWidth=width;c.strokeStyle=style;c.stroke()}
+ c.save();c.clip();
+ c.fillStyle=radial(c,596,423,470,'#ffe5b7','#f4c995','#d8a481');c.fillRect(0,0,1024,1024);
+ for(let i=0;i<4700;i++)oval(c,rand()*1024,rand()*1024,rand()*3,rand()*2,rand()<.5?'#93585335':'#ffffff59');
+ for(const [x,y] of [[375,394],[585,411],[620,604],[417,651],[525,757],[299,556],[710,519],[366,742],[521,473],[462,454],[298,595],[726,695],[520,815]]){
+  for(let k=0;k<8;k++){
+   const a=x+rand()*52,b=y+rand()*36,r=4+rand()*15;
+   oval(c,a+4,b+5,r*1.2,r*.87,'#6e463c55');oval(c,a,b,r,r*.79,radial(c,a-r*.38,b-r*.5,r*1.4,'#c09c89','#78697a','#313758'),rand());
+  }
+  for(let k=0;k<26;k++)oval(c,x+rand()*34,y+rand()*25,1+rand()*3,4+rand()*12,['#509164','#275458','#9fbc60'][k%3],rand()*3);
+ }
+ c.restore();
+ const out=draw(1024,1024);out.filter='blur(3.5px)';out.drawImage(c.canvas,0,0);return new T.CanvasTexture(out.canvas)
 }
 export function collar(c){
  c.width=1200;c.height=220;const b=c.getContext('2d');b.scale(2,2);

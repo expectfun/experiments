@@ -6,8 +6,23 @@ float heightAt(vec2 p){float x=p.x,z=p.y,t=time;
  return -.011+(.017+swell*.096+storm*.134)*sin(4.9*x-3.1*t+1.6*z)+(.012+storm*.079)*sin(7.4*x+3.9*t-3.*z)+(.009+.046*storm)*cos(12.*z+5.6*t+4.*x)+.006*sin(23.*x+16.*z+3.2*t);}`;
 const vert=`varying vec2 v;void main(){v=position.xy;gl_Position=vec4(v,0.,1.);}`;
 const atmosphere=`uniform sampler2D coast,island; uniform mat2 horizon;uniform float pitch,bgScale;uniform vec3 skyUp;
-vec3 sky(vec2 p){vec2 q=horizon*p*bgScale;float s=sin(pitch);vec3 a=texture2D(coast,.5+q+vec2(0,.32*s)).rgb;
- if(s>.25)a=mix(a,texture2D(island,.5+q*1.06+vec2(0,.4*(1.-s))).rgb,smoothstep(.25,.89,s));return a;}`;
+// Gravity rotates the view ray. Its elevation samples the sky dome and
+// its intersection with the ocean plane gives a fixed point on the island.
+vec3 sky(vec2 p){
+ vec2 q=horizon*p*bgScale;
+ float s=sin(pitch),c=cos(pitch);
+ vec3 ray=normalize(vec3(q.x,c*q.y-s,c+s*q.y));
+ float depth=max(.001,-ray.y);
+ vec2 ground=ray.xz/depth;
+ vec2 dome=vec2(.5+.41*ray.x,.5+.476*ray.y);
+ vec3 farField=texture2D(coast,dome).rgb;
+ vec2 point=vec2(.5,.57)+ground/6.;
+ vec4 land=texture2D(island,clamp(point,0.,1.));
+ float distanceOut=length(ground);
+ vec3 ocean=mix(vec3(.07,.39,.51),farField,smoothstep(1.25,4.8,distanceOut));
+ ocean=mix(ocean,land.rgb,land.a*(1.-smoothstep(2.65,3.,distanceOut)));
+ return mix(farField,ocean,smoothstep(.01,.21,-ray.y));
+}`;
 const behind=atmosphere+wave+`varying vec2 v;uniform mat3 toSea;uniform float flash;
 void main(){float r=length(v);vec3 p=toSea*vec3(v,-sqrt(max(0.,1.-r*r)));float d=heightAt(p.xz)-p.y;
  vec3 skyColor=sky(v*.88)*vec3(.82,.85,.96)+.024;
@@ -67,14 +82,14 @@ export async function sea(el){
  function icon(tex,w,h){const m=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false}));scene.add(m);m.renderOrder=3;return m}
  const cloudlet=icon(cloud(),.85,.53),lightning=icon(bolt(),.29,.37);
  const rot=new T.Matrix4();
- return {tap(x,y,t){const a=u.taps.value;a.push(a.shift().set(x,y,t))},resize(w,h,r){const ratio=Math.min(2,devicePixelRatio,1500/Math.max(w,h));renderer.setPixelRatio(ratio);renderer.setSize(w,h,false);u.scale.value.set(w/(2*r),h/(2*r));u.bgScale.value=Math.min(.207,.485/u.scale.value.length());const d=Math.min(1170,Math.ceil(2.5*r*ratio));target.setSize(d,d);u.diameter.value=d},
- frame(t,dt,angle,pitch,roll,lean,storm,swell,flash,look,done){
+ return {tap(x,y,t){const a=u.taps.value;a.push(a.shift().set(x,y,t))},resize(w,h,r){const ratio=Math.min(2,devicePixelRatio,1500/Math.max(w,h));renderer.setPixelRatio(ratio);renderer.setSize(w,h,false);u.scale.value.set(w/(2*r),h/(2*r));u.bgScale.value=Math.min(.57,1.02/Math.max(u.scale.value.x,u.scale.value.y));const d=Math.min(1170,Math.ceil(2.5*r*ratio));target.setSize(d,d);u.diameter.value=d},
+ frame(t,dt,angle,pitch,roll,lean,storm,swell,flash,look,done,spin,show){
   u.time.value=t;u.storm.value=storm;u.flash.value=flash;u.swell.value=swell;u.pitch.value=pitch;
   const c=Math.cos(angle),s=Math.sin(angle);u.horizon.value.set(c,s,-s,c);
-  world.rotation.set(lean+.117*Math.cos(lean),0,roll,'ZXY');world.updateMatrix();u.toSea.value.setFromMatrix4(rot.copy(world.matrix).invert());u.skyUp.value.set(0,1,0).applyQuaternion(world.quaternion);
+  world.rotation.set(lean+.117*Math.cos(lean),spin,roll,'ZXY');world.updateMatrix();u.toSea.value.setFromMatrix4(rot.copy(world.matrix).invert());u.skyUp.value.set(0,1,0).applyQuaternion(world.quaternion);
   const bob=.013*Math.sin(t*2.3)+storm*.095*Math.sin(t*5.7);
   model.root.position.set(-.079+.022*Math.sin(t*1.17),-.162+bob,-.008);model.root.rotation.z=.025*Math.sin(t*1.8)+(.15*storm+.04*swell)*Math.sin(t*5.1);
-  model.animate(t,storm,look,done);
+  model.animate(t,storm,look,done,show,angle);
   for(let i=0;i<count;i++){
    const b=particles[i],old=i<53;
    const a=storm*dt*(1.6+b.s*42),x=b.x;

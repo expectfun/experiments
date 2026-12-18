@@ -23,10 +23,10 @@ function note(freq,peak,duration,delay=0,rumble=false){if(!audio||muted)return;
 }
 function splash(){if(t-lastSplash>.38){lastSplash=t;note(950,.104,.68,0,true)}}
 function storm(){if(t-stormAt<1.1)return;stormAt=t;completed=false;rSpeed+=2.1;swell=1;note(196,.67,2.65,.09,true);note(118,.5,1.62,.45,true);splash()}
-let drag,lastMotion=-1000,hasGravity=false;
+let spin=0,velocity=0,drag,lastMotion=-1000,hasGravity=false;
 const clamp=(n,a,b)=>Math.min(b,Math.max(a,n)),delta=a=>Math.atan2(Math.sin(a),Math.cos(a));
 function gravity(x,y,z){
- if(drag)return;
+
  if(!hasGravity){hasGravity=true;$('tilt').textContent='Tilt to slosh';$('shake').textContent='Shake for a storm'}
  const h=Math.hypot(x,y);if(h>.075)goal=Math.atan2(-x,y)+(screen.orientation?.angle??window.orientation??0)*Math.PI/180;
  dip=Math.atan2(z,h)
@@ -47,17 +47,38 @@ function wake(){if(awake)return;awake=true;
  $('wake').hidden=true;$('help').hidden=false;power()
 }
 $('wake').onclick=wake;sound.onclick=()=>{if(!awake)wake();else{muted=!muted;power()}};
-canvas.onpointerdown=e=>{if(drag)return;wake();canvas.setPointerCapture(e.pointerId);drag={id:e.pointerId,x:e.clientX,y:e.clientY,goal,dip,last:e.timeStamp,px:e.clientX,py:e.clientY,speed:0,dist:0}};
-canvas.onpointermove=e=>{if(!drag||drag.id!==e.pointerId)return;
- const d=drag,x=e.clientX,y=e.clientY,dx=x-d.x,dy=y-d.y;d.dist=Math.max(d.dist,Math.hypot(dx,dy));
- if(d.dist>5){goal=d.goal-dx/r*1.37;dip=clamp(d.dip+dy/r*1.27,-.74,Math.PI/2)}
- d.speed=.35*d.speed+.65*Math.hypot(x-d.px,y-d.py)/Math.max(e.timeStamp-d.last,6);d.px=x;d.py=y;d.last=e.timeStamp
+canvas.onpointerdown=e=>{
+ if(drag)return;
+ wake();canvas.setPointerCapture(e.pointerId);
+ drag={id:e.pointerId,x:e.clientX,y:e.clientY,dip,spin,last:e.timeStamp,px:e.clientX,py:e.clientY,speed:0,axis:null};
 };
+function move(e){
+ if(!drag||drag.id!==e.pointerId)return;
+ const d=drag,x=e.clientX,y=e.clientY,dx=x-d.x,dy=y-d.y;
+ if(!d.axis&&Math.hypot(dx,dy)>=8){
+  d.axis=Math.abs(dx)>Math.abs(dy)?'spin':'pitch';
+  if(d.axis==='spin')velocity=0;
+ }
+ if(!d.axis||x===d.px&&y===d.py)return;
+ const horizontal=d.axis==='spin',distance=horizontal?x-d.px:y-d.py;
+ const duration=Math.max(7,e.timeStamp-d.last);
+ d.speed=(duration>85?0:.32*d.speed)+.68*distance/duration;
+ if(horizontal)spin=d.spin+dx/r*2.09;
+ else if(!hasGravity)dip=clamp(d.dip+dy/r*1.27,-.74,Math.PI/2);
+ d.px=x;d.py=y;d.last=e.timeStamp;
+}
+canvas.onpointermove=move;
 canvas.onpointercancel=()=>drag=null;
-canvas.onpointerup=e=>{if(!drag||drag.id!==e.pointerId)return;
- const d=drag;drag=null;
- if(d.dist<7){let x=(e.clientX-innerWidth/2)/r,y=(innerHeight/2-e.clientY)/r,f=Math.max(1,Math.hypot(x,y)/.94);view.tap(x/f,y/f,t);tapAt=t;look.x=clamp(x*Math.cos(angle)+y*Math.sin(angle)+.33,-1,1);look.y=clamp(y*Math.cos(angle)-x*Math.sin(angle),-.85,.85);swell=Math.max(swell,.27);splash()}
- else if(d.dist>Math.min(r*.22,50)&&d.speed>.75&&e.timeStamp-d.last<110){goal=d.goal;dip=d.dip;storm()}
+canvas.onpointerup=e=>{
+ if(!drag||drag.id!==e.pointerId)return;
+ move(e);const d=drag;drag=null;
+ if(!d.axis){
+  let x=(e.clientX-innerWidth/2)/r,y=(innerHeight/2-e.clientY)/r,f=Math.max(1,Math.hypot(x,y)/.94);
+  view.tap(x/f,y/f,t);tapAt=t;look.x=clamp(x*Math.cos(angle)+y*Math.sin(angle)+.33,-1,1);look.y=clamp(y*Math.cos(angle)-x*Math.sin(angle),-.85,.85);swell=Math.max(swell,.27);splash();
+ }else if(e.timeStamp-d.last<105){
+  if(d.axis==='spin')velocity=clamp(d.speed*800/r,-4.6,4.6);
+  else if(!hasGravity&&Math.abs(e.clientY-d.y)>Math.min(r*.22,50)&&Math.abs(d.speed)>.75){dip=d.dip;storm()}
+ }
 };
 function frame(now){const dt=Math.min(.085,(now-last)/1000);last=now;t+=dt;
  const elapsed=t-stormAt,storm=clamp(elapsed*4,0,1)*clamp((5.1-elapsed)/2.65,0,1);
@@ -69,7 +90,12 @@ function frame(now){const dt=Math.min(.085,(now-last)/1000);last=now;t+=dt;
  }
  swell=Math.max(Math.min(1,.13*Math.hypot(rSpeed,pSpeed)),swell*Math.exp(-dt*1.91));if(swell>.41)splash();
  if(t-tapAt>.42){look.x*=Math.exp(-dt*5);look.y*=Math.exp(-dt*5)}
- view.frame(t,dt,angle,pitch,roll+.155*storm*Math.sin(6.3*elapsed),lean,storm,swell,flash,look,completed&&elapsed<9.4);
+ const damping=Math.exp(-1.46*dt);
+ spin+=velocity*(1-damping)/1.46;
+ velocity=Math.abs(velocity)<.008?0:velocity*damping;
+ const smooth=x=>{x=clamp(x,0,1);return x*x*(3-2*x)};
+ const show=smooth((elapsed-5.25)/.71)*smooth((8.67-elapsed)/.78);
+ view.frame(t,dt,angle,pitch,roll+.155*storm*Math.sin(6.3*elapsed),lean,storm,swell,flash,look,completed&&elapsed<9.4,spin,show);
  requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)
