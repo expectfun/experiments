@@ -77,6 +77,23 @@ await shot('7-here');
 const hint = await page.evaluate(() => document.getElementById('hint').textContent);
 console.log('hint:', hint);
 await page.keyboard.press('KeyE');
-await page.waitForTimeout(9000);
-await shot('8-ending');
+// the ending runs on game time; step through it and photograph it
+const ended = () => page.evaluate(() => window.__game.state.ended);
+let t = 0;
+for (const [at, name] of [[4, '8a-lights'], [7.5, '8b-dark'], [10.2, '8c-figure'], [15, '8d-words'], [24, '8e-all']]) {
+  await walk(at - t, ['KeyW']); // holding W: you should not move
+  t = at;
+  await shot(name);
+  if (name === '8d-words') {
+    await page.keyboard.press('KeyE');
+    console.log('E pressed mid-ending, still ended:', await ended());
+  }
+}
+const pos = await page.evaluate(() => window.__walk(0.01, []).pos);
+console.log('position held during ending:', JSON.stringify(pos));
+await page.keyboard.press('KeyE');
+await walk(0.1, []);
+console.log('after E at the end: ended =', await ended(), '· notes =', JSON.stringify(await notes()),
+  '· playthrough =', await page.evaluate(() => window.__game.state.playthrough));
+await shot('8f-restart');
 await browser.close();

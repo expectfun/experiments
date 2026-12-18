@@ -46,6 +46,7 @@ export function createGame({ scene, world, camera, player, zoneAt }) {
   };
   let flash = null; // in VR the flashlight is the right controller
   let interactKey = 'E'; // 'A' in VR
+  const hooks = {}; // onEnding / onRestart, set by main (sound)
 
   // ── paper notes ──
   function paperTexture(seed) {
@@ -257,8 +258,9 @@ export function createGame({ scene, world, camera, player, zoneAt }) {
       state.journalOpen = journal.classList.toggle('on');
     }
     if (name === 'interact') {
-      if (state.ended) restart();
+      if (state.ended) { if (end.ready) restart(); }
       else if (nearEnding()) finish();
+      else if (atSecretLamp()) skipToEnding();
       else { card.classList.remove('on'); cardTimer = 0; state.card = null; }
     }
   }
@@ -268,27 +270,165 @@ export function createGame({ scene, world, camera, player, zoneAt }) {
     if (e.code === 'KeyE') action('interact');
   });
 
+  // Debug shortcut: stand under the lamp in the far south-east corner of the lobby,
+  // look straight up at it and press interact (or click). Every note counts as found
+  // and the ending starts back at the first note.
+  const SECRET_LAMP = V(15.6, 0, 15.6);
+  let skipPending = false;
+  function atSecretLamp() {
+    return zone === 'LEVEL 0' && Math.hypot(player.pos.x - SECRET_LAMP.x, player.pos.z - SECRET_LAMP.z) < 1.6 && fwd.y > 0.7;
+  }
+  function skipToEnding() {
+    for (let i = 0; i < 6; i++) state.collected.add(i);
+    renderJournal();
+    card.classList.remove('on');
+    player.pos.set(SPOT1.x, 1.6, SPOT1.z + 0.6);
+    player.yaw = world.spawn.yaw;
+    player.pitch = 0;
+    skipPending = true; // finish next frame, once the camera has moved
+  }
+
   function nearEnding() {
     return state.collected.size === 6 && zone === 'LEVEL 0' && Math.hypot(player.pos.x - SPOT1.x, player.pos.z - SPOT1.z) < 1.4;
   }
 
+  // ── the ending: the lights go out toward you, the figure stands in the last one,
+  // and the words hang in the air. It can't be skipped until the last line is shown.
   const ENDING = [
     'You set the paper down where you found it.',
-    'The handwriting is yours. It always was.',
-    '',
+    'The handwriting is yours.',
+    'It always was.',
     "Somewhere behind you, a wall that wasn't there",
     'lets someone in.',
   ];
+  const LINE_T0 = 10.5, LINE_GAP = 2.4;
+  const lobbyLook = {
+    ambient: cells.lobby.uAmbient.value,
+    light: cells.lobby.uLightI.value,
+    fog: cells.lobby.uFogColor.value.clone(),
+  };
+  // every other place goes dark too, so no portal glows during the ending
+  const others = Object.entries(cells).filter(([k]) => k !== 'lobby').map(([, c]) => ({
+    c, light: c.uLightI.value, ambient: c.uAmbient.value, emissive: c.uEmissive.value, sun: c.uSunI.value, fog: c.uFogColor.value.clone(),
+  }));
+  const darkFog = new THREE.Color(0.006, 0.005, 0.003);
+  const end = { t: 0, ready: false, lines: [], center: new THREE.Vector2() };
+  const words = new THREE.Group();
+  words.visible = false;
+  scene.add(words);
+  const figurePaper = paper(cells.lobby, 9, 0.21, 0.28);
+  figurePaper.position.set(0.05, 1.0, 0.26);
+  figurePaper.rotation.x = -0.5;
+  figurePaper.visible = false;
+  figure.add(figurePaper);
+
+  function glowLine(text, size, y) {
+    const c = document.createElement('canvas');
+    c.width = 2048;
+    c.height = 256;
+    const g = c.getContext('2d');
+    let px = Math.round(104 * size);
+    const font = (n) => `${n}px "Bradley Hand", "Segoe Print", "Comic Sans MS", cursive`;
+    g.font = font(px);
+    while (g.measureText(text).width > 1840 && px > 20) g.font = font((px -= 4)); // keep the line inside its panel
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.shadowColor = '#ffcf6a';
+    g.shadowBlur = 22;
+    g.fillStyle = '#fff3cf';
+    for (let i = 0; i < 2; i++) g.fillText(text, 1024, 132);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 0.35), new THREE.MeshBasicMaterial({
+      map: tex, color: new THREE.Color(1.5, 1.35, 1.05), transparent: true, opacity: 0,
+      depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending,
+    }));
+    m.position.y = y;
+    m.renderOrder = 900;
+    words.add(m);
+    return m;
+  }
+
   function finish() {
     state.ended = true;
-    document.exitPointerLock?.();
-    ending.innerHTML = [...ENDING, '', `<span class="small">LEVEL 0 · loop ${state.playthrough + 2} · click to begin again</span>`]
-      .map((l, i) => `<p style="animation-delay:${1 + i * 1.4}s">${l || '&nbsp;'}</p>`).join('');
-    ending.classList.add('on');
-    state.card = { title: `LEVEL 0 · loop ${state.playthrough + 2}`, text: ENDING.join('\n') + '\n\n[A] begin again', ending: true };
+    state.card = null;
+    card.classList.remove('on');
+    end.t = 0;
+    end.ready = false;
+    const dir = fwd.clone().setY(0);
+    if (dir.lengthSq() < 1e-4) dir.set(0, 0, -1);
+    dir.normalize();
+    const right = new THREE.Vector3(-dir.z, 0, dir.x);
+    // the figure, at last in the same room as you
+    const fp = eye.clone().addScaledVector(dir, 4.6).addScaledVector(right, 1.3);
+    figure.position.set(fp.x, 0, fp.z);
+    figure.lookAt(eye.x, 0, eye.z);
+    body.material = head.material = figureMats.lobby;
+    figurePaper.visible = true;
+    end.center.set((eye.x + fp.x) / 2, (eye.z + fp.z) / 2);
+    // the words, hanging in the air in front of you
+    words.clear();
+    words.position.copy(eye).addScaledVector(dir, 2.6);
+    words.position.y = eye.y - 0.12;
+    words.lookAt(eye.x, words.position.y, eye.z);
+    end.lines = ENDING.map((l, i) => glowLine(l, 1, 0.75 - i * 0.33 - (i >= 3 ? 0.12 : 0)));
+    end.lines.push(glowLine(`LEVEL 0 · loop ${state.playthrough + 2}`, 0.55, -1.0));
+    end.lines.push(glowLine(`[${interactKey}]${interactKey === 'E' ? ' or click' : ''} to begin again`, 0.5, -1.22));
+    words.visible = true;
+    hooks.onEnding?.();
   }
-  ending.addEventListener('click', () => restart());
+
+  function updateEnding(dt) {
+    end.t += dt;
+    const t = end.t, L = cells.lobby;
+    // the lights die from the far end toward you
+    const k = THREE.MathUtils.smootherstep(t, 1, 8.5);
+    L.uBlackC.value.copy(end.center);
+    L.uBlackR.value = THREE.MathUtils.lerp(42, 1.7, k);
+    for (const o of others) {
+      o.c.uLightI.value = THREE.MathUtils.lerp(o.light, 0, k);
+      o.c.uAmbient.value = THREE.MathUtils.lerp(o.ambient, 0.004, k);
+      o.c.uEmissive.value = THREE.MathUtils.lerp(o.emissive, 0, k);
+      o.c.uSunI.value = THREE.MathUtils.lerp(o.sun, 0, k);
+      o.c.uFogColor.value.lerpColors(o.fog, darkFog, k);
+    }
+    L.uAmbient.value = THREE.MathUtils.lerp(lobbyLook.ambient, 0.004, k);
+    L.uFogColor.value.lerpColors(lobbyLook.fog, darkFog, k);
+    // the last light stutters, and then someone is standing in it
+    const flick = t > 8.6 && t < 10 ? (Math.sin(t * 53) * Math.sin(t * 31) > 0.1 ? 1 : 0.12) : 1;
+    L.uLightI.value = lobbyLook.light * flick;
+    figure.userData.direct = t > 9.6;
+    figure.userData.active = t > 9.6;
+    end.lines.forEach((m, i) => {
+      const t0 = LINE_T0 + Math.min(i, ENDING.length) * LINE_GAP + (i > ENDING.length ? 0.8 : 0);
+      m.material.opacity = THREE.MathUtils.smoothstep(t, t0, t0 + 1.4);
+      m.position.x = Math.sin(t * 0.4 + i) * 0.015;
+    });
+    end.ready = t > LINE_T0 + ENDING.length * LINE_GAP + 1.5;
+  }
+  addEventListener('mousedown', () => {
+    if (state.ended) { if (end.ready) restart(); }
+    else if (document.pointerLockElement && atSecretLamp()) skipToEnding();
+  });
+
   function restart() {
+    const L = cells.lobby;
+    L.uBlackR.value = 1e5;
+    L.uAmbient.value = lobbyLook.ambient;
+    L.uLightI.value = lobbyLook.light;
+    L.uFogColor.value.copy(lobbyLook.fog);
+    for (const o of others) {
+      o.c.uLightI.value = o.light;
+      o.c.uAmbient.value = o.ambient;
+      o.c.uEmissive.value = o.emissive;
+      o.c.uSunI.value = o.sun;
+      o.c.uFogColor.value.copy(o.fog);
+    }
+    words.visible = false;
+    words.clear();
+    figurePaper.visible = false;
+    figure.userData.direct = false;
+    hooks.onRestart?.();
     state.playthrough++;
     localStorage.setItem('backrooms.playthrough', String(state.playthrough));
     state.collected.clear();
@@ -331,6 +471,7 @@ export function createGame({ scene, world, camera, player, zoneAt }) {
     }
     const p = player.pos;
     const flat2 = (q) => Math.hypot(p.x - q.x, p.z - q.z);
+    if (skipPending) { skipPending = false; finish(); }
 
     // the flashlight doesn't always behave
     let uvOn = state.uv ? 1 : 0;
@@ -371,7 +512,8 @@ export function createGame({ scene, world, camera, player, zoneAt }) {
     note3.userData.active = !state.collected.has(2);
     note4.visible = !state.collected.has(3);
     here.visible = state.collected.size === 6;
-    placeFigure(zone);
+    if (state.ended) updateEnding(dt);
+    else placeFigure(zone);
 
     // UI
     if (cardTimer > 0 && (cardTimer -= dt) <= 0) {
@@ -380,7 +522,7 @@ export function createGame({ scene, world, camera, player, zoneAt }) {
     }
     const glitch = state.uv && zone === 'THE HALL';
     status.innerHTML = `notes ${state.collected.size}/6 &nbsp;·&nbsp; UV <b class="${state.uv ? 'uv' : ''}">${state.uv ? (glitch ? 'no signal' : 'on') : 'off'}</b> [F] &nbsp;·&nbsp; journal [J]`;
-    hint.textContent = state.collected.size === 6
+    hint.textContent = state.ended ? '' : state.collected.size === 6
       ? (nearEnding() ? `Leave the first note here. [${interactKey}]` : 'Go back to where you started.')
       : '';
   }
@@ -390,7 +532,7 @@ export function createGame({ scene, world, camera, player, zoneAt }) {
   }
 
   function onBeforeView(depth) {
-    for (const o of virtualOnly) o.visible = depth > 0 && o.userData.active !== false;
+    for (const o of virtualOnly) o.visible = (depth > 0 || o.userData.direct === true) && o.userData.active !== false;
   }
 
   renderJournal();
@@ -398,5 +540,5 @@ export function createGame({ scene, world, camera, player, zoneAt }) {
   const setInteractKey = (k) => { interactKey = k; };
   const journalText = () => noteText(0, state.playthrough)
     .map((t, i) => `${i + 1}. ${TITLES[i]}: ${state.collected.has(i) ? t.split('\n')[0] : '— — —'}`).join('\n\n');
-  return { state, update, onCross, onBeforeView, action, setFlashlight, setInteractKey, journalText, hint: () => hint.textContent };
+  return { state, update, onCross, onBeforeView, action, setFlashlight, setInteractKey, journalText, hooks, hint: () => hint.textContent };
 }

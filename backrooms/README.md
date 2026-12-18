@@ -18,7 +18,9 @@ Desktop: click to enter · WASD walk · Shift run · F violet light · J notes �
 
 VR (Quest browser): left stick walks where you look (click to run) · right stick snap-turns · right trigger toggles the violet light in your right hand · notes appear on paper in your left hand (left trigger: journal) · A closes a note / interacts · B sound on / off. The fluorescent hum starts when you press Enter VR (or on any trigger press). Room-scale walking counts, including through portals.
 
-Six notes, each found by breaking a different rule: plain paper, writing only visible under UV, a note you can only read through a portal from outside, one on the pool ceiling, one that appears on the corridor chair on the seventh loop, and a sentence painted across the stair landings one loop at a time. Collect them all, then go back to where you started and leave the first note (E, or A in VR) for whoever comes next. The game then begins again as the next loop, and the first note remembers.
+Six notes, each found by breaking a different rule: plain paper, writing only visible under UV, a note you can only read through a portal from outside, one on the pool ceiling, one that appears on the corridor chair on the seventh loop, and a sentence painted across the stair landings one loop at a time. Collect them all, then go back to where you started and leave the first note (E, or A in VR) for whoever comes next. The lights go out one by one toward you, every other place goes dark, and in the last light someone is standing, holding a paper. The ending is written in glowing words in the air and cannot be skipped; once the last line is shown, E (or A, or a click) begins again as the next loop, and the first note remembers.
+
+Debug shortcut: in the far south-east corner of the first room, stand under the corner lamp, look straight up at it and press E (or click; A in VR). Every note counts as found and the ending starts.
 
 ## How it works
 

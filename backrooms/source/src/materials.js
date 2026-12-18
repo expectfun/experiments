@@ -41,6 +41,8 @@ uniform vec3 uFogColor;
 uniform float uFogDensity;
 uniform float uPeriodZ, uPeriodZ0;
 uniform float uWater;
+uniform vec2 uBlackC;   // the ending: panels farther than uBlackR from uBlackC are dead
+uniform float uBlackR;
 uniform vec3 uSunDir;
 uniform float uSunI;
 uniform float uSky;
@@ -78,6 +80,7 @@ vec3 wrapP(vec3 p) {
 }
 
 float panelPower(vec2 id) {
+  if (distance((id + .5) * uSpacing + uOffset, uBlackC) > uBlackR) return 0.;
   float h = hash12(id * 1.37 + 11.);
   if (h < uDead) return 0.;
   if (h < uDead + uFlicker) {
@@ -346,6 +349,8 @@ export function makeCell(opts) {
     uSunDir: { value: new THREE.Vector3(...(opts.sunDir ?? [0, 1, 0])).normalize() },
     uSunI: { value: opts.sunI ?? 0 },
     uSky: { value: opts.sky ? 1 : 0 },
+    uBlackC: { value: new THREE.Vector2() },
+    uBlackR: { value: 1e5 },
     uUVPos: globalUniforms.uUVPos,
     uUVDir: globalUniforms.uUVDir,
     uUVOn: globalUniforms.uUVOn,

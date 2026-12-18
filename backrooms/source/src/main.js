@@ -154,6 +154,7 @@ function update(dt) {
 
 // shared by keyboard and VR: walk, bump into walls, fall through portals, follow stairs
 function moveBy(delta) {
+  if (game.state.ended) return; // the ending holds you in place
   const prev = _prev.copy(player.pos);
   player.pos.add(delta);
   collide(player.pos);
@@ -232,6 +233,9 @@ let audio;
 // Browsers only allow audio after a user gesture: the click that enters the game,
 // the Enter VR button, or a controller trigger. M (or B in VR) mutes.
 let muted = false;
+let humOut = null;
+game.hooks.onEnding = () => humOut?.gain.setTargetAtTime(0, audio.currentTime, 2.2);
+game.hooks.onRestart = () => humOut?.gain.setTargetAtTime(0.05, audio.currentTime, 0.5);
 function toggleHum() {
   if (!audio) return startHum();
   muted = !muted;
@@ -245,6 +249,7 @@ function startHum() {
   audio = new AudioContext();
   const out = audio.createGain();
   out.gain.value = 0.05;
+  humOut = out;
   out.connect(audio.destination);
   const lp = audio.createBiquadFilter();
   lp.type = 'lowpass';

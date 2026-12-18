@@ -176,9 +176,12 @@ export function setupVR({ renderer, scene, camera, player, portals, game, moveBy
     const input = readInput();
 
     delta.set(0, 0, 0);
-    if (hValid) delta.set(h.x - hPrev.x, 0, h.z - hPrev.z).applyQuaternion(Q);
-    hPrev.copy(h);
-    hValid = true;
+    // during the ending the rig stays put: your head moves freely, the world doesn't follow
+    if (!game.state.ended) {
+      if (hValid) delta.set(h.x - hPrev.x, 0, h.z - hPrev.z).applyQuaternion(Q);
+      hPrev.copy(h);
+      hValid = true;
+    }
 
     const [mx, my] = input.move;
     if (Math.hypot(mx, my) > 0.15) {
@@ -209,7 +212,7 @@ export function setupVR({ renderer, scene, camera, player, portals, game, moveBy
     // the paper in your left hand: the latest note, the journal, or a hint
     const s = game.state;
     beam.visible = s.uv;
-    const target = s.ended ? 0.94 : 0;
+    const target = 0; // the ending now plays out in the room itself
     fade.material.opacity += (target - fade.material.opacity) * Math.min(1, dt * (s.ended ? 0.6 : 3));
     fade.visible = fade.material.opacity > 0.01;
     if (s.card) drawPaper(s.card.title, s.card.text);
