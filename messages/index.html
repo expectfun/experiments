@@ -129,15 +129,6 @@
   #ui.looping.peek #clock { opacity: 1; transform: none }
   @media (hover: hover) { #ui.looping:hover #clock { opacity: 1; transform: none } }
 
-  /* Pen: write a message on the glass */
-  #pen {
-    all: unset; cursor: pointer; display: grid; place-items: center; width: 28px; height: 28px;
-    border-radius: 50%; color: var(--soft); background: rgba(255, 255, 255, .06);
-    border: 1px solid var(--edge); transition: background-color .2s, border-color .2s, color .2s;
-  }
-  #pen:hover { background: rgba(255, 255, 255, .12) }
-  #pen[aria-pressed="true"] { color: var(--amber); border-color: rgba(255, 179, 92, .55) }
-  #pen:focus-visible { outline: 1px solid var(--amber); outline-offset: 2px }
 
   /* The dock at the bottom, in the same glass as the panel */
   .glass {
@@ -152,7 +143,8 @@
     display: flex; align-items: center; gap: 6px; padding: 6px; white-space: nowrap;
     transition: opacity .3s;
   }
-  #dock[hidden] { display: flex !important; opacity: 0; pointer-events: none }
+  #dock[hidden], #dock.resting { display: flex !important; opacity: 0; pointer-events: none }
+  #dock.resting { transition: opacity 1.2s }
   #dock[data-mode="write"] .for-received, #dock[data-mode="received"] .for-write { display: none }
   #dock .hint { color: var(--soft); padding: 0 8px 0 10px }
   #dock button {
@@ -252,11 +244,6 @@
       <option value="30">30 s</option>
     </select>
   </div>
-  <button id="pen" aria-pressed="false" aria-label="Write on the glass" title="Write a message">
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M2.5 13.5l.8-3.2 8-8a1.6 1.6 0 0 1 2.3 2.3l-8 8z"/><path d="M9.8 3.8l2.3 2.3"/>
-    </svg>
-  </button>
   <span id="clock"></span>
 </div>
 <div id="dock" class="glass" hidden>
@@ -896,7 +883,6 @@ addEventListener('keydown', (e) => {
   if (e.target === loopSelect || e.target.tagName === 'INPUT') return;   // typing the link text
   if (msg.mode === 'write') {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
-    if (e.key === 'Escape') { exitWrite(); return; }
   }
   if (msg.sharing && e.key === 'Escape') { closeShare(); return; }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -926,6 +912,7 @@ const msg = {
   play: null,         // its timeline, fitted to this screen
   received: false,    // opened from someone's link
   sharing: false,     // the writer's share panel is open, the replay behind it
+  sent: false,        // shared at least once: the fog no longer creeps over it
 };
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -1107,7 +1094,6 @@ function onResized() {
 }
 
 const dock = document.getElementById('dock');
-const pen = document.getElementById('pen');
 const rotateHint = document.getElementById('rotate');
 const toastEl = document.getElementById('toast');
 // The bar shows the writing tools while writing, and while the writer is
@@ -1118,7 +1104,6 @@ function syncDock() {
   if (!msg.sharing) document.getElementById('sharePanel').classList.remove('open');
   dock.hidden = msg.mode === 'idle';
   dock.dataset.mode = writing ? 'write' : 'received';
-  pen.setAttribute('aria-pressed', String(writing));
   for (const b of dock.querySelectorAll('.for-write[data-act]')) b.disabled = !msg.own.length;
   rotateHint.hidden = !(msg.mode === 'play' && !msg.sharing && msg.play && msg.play.scale < .75 && w < h);
 }
@@ -1136,18 +1121,25 @@ function enterWrite(fresh) {
   msg.sharing = false;
   msg.play = null;
   msg.received = false;
+  // the address holds a message only while it is being shared, so a reload
+  // or a bookmark opens a clean window
+  if (location.hash) history.replaceState(null, '', location.pathname + location.search);
   redrawOwn();
   syncDock();
+  wake();
 }
-// Leave writing without sharing: the strokes stay on the glass and fog
-// over; the pen brings them back.
-function exitWrite() {
-  msg.mode = 'idle';
-  msg.sharing = false;
-  msg.play = null;
-  history.replaceState(null, '', location.pathname + location.search);
-  syncDock();
+
+// The bar rests out of sight when the glass is left alone for a while, so
+// the window can just be watched; a touch or a move brings it back.
+let restTimer;
+function wake() {
+  dock.classList.remove('resting');
+  clearTimeout(restTimer);
+  restTimer = setTimeout(() => {
+    if (msg.mode === 'write' && !msg.sharing && fixedTime === null) dock.classList.add('resting');
+  }, 6000);
 }
+for (const type of ['pointermove', 'pointerdown', 'keydown']) addEventListener(type, wake, { passive: true });
 // ?demo plays a message as it would be received
 async function finishWrite() {
   if (!msg.own.length) {
@@ -1217,6 +1209,7 @@ async function openShare() {
   const code = await encodeMessage(msg.own);
   history.replaceState(null, '', '#m=' + code);
   msg.sharing = true;
+  msg.sent = true;
   await startPlay(code);
   shareUrl = location.href;
   showPreview();
@@ -1286,33 +1279,29 @@ dock.addEventListener('click', (e) => {
   if (act === 'share') msg.sharing ? closeShare() : openShare();
   if (act === 'own') { history.replaceState(null, '', location.pathname + location.search); enterWrite(true); }
 });
-pen.addEventListener('click', () => {
-  if (msg.mode === 'write' || msg.sharing) exitWrite();
-  else enterWrite(msg.received);
-});
 
-// Wiping: drag across the glass with the mouse or a finger. While writing,
-// the strokes are kept, and leave oil.
+// Writing: drag across the glass with the mouse or a finger. The strokes
+// are kept, and leave oil.
 const toGlass = (e) => {
   const dpr = canvas.width / canvas.clientWidth;
   return [(e.clientX * dpr - .5 * w) / h, (h - e.clientY * dpr - .5 * h) / h];
 };
 let wiping = null;
 canvas.addEventListener('pointerdown', (e) => {
-  if (msg.sharing) return;                   // this tap closes the share panel instead
+  // a tap while sharing closes the panel; a received message is only watched
+  if (msg.mode !== 'write' || msg.sharing) return;
   wiping = toGlass(e);
-  const writing = msg.mode === 'write';
-  if (writing) { msg.cur = [[...wiping, e.timeStamp]]; msg.own.push(msg.cur); }
-  strokes.push([wiping, wiping, writing ? PEN : BRUSH, writing ? 1 : 0]);
+  msg.cur = [[...wiping, e.timeStamp]];
+  msg.own.push(msg.cur);
+  strokes.push([wiping, wiping, PEN, 1]);
   canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener('pointermove', (e) => {
   if (!wiping) return;
   const p = toGlass(e);
   if (Math.hypot(p[0] - wiping[0], p[1] - wiping[1]) < .002) return;
-  const writing = msg.mode === 'write' && msg.cur;
-  if (writing) msg.cur.push([...p, e.timeStamp]);
-  strokes.push([wiping, p, writing ? PEN : BRUSH, writing ? 1 : 0]);
+  msg.cur.push([...p, e.timeStamp]);
+  strokes.push([wiping, p, PEN, 1]);
   wiping = p;
 });
 for (const type of ['pointerup', 'pointercancel']) {
@@ -1322,7 +1311,7 @@ for (const type of ['pointerup', 'pointercancel']) {
 // A message in the link: take its day, night and loop, and play it.
 async function openLink() {
   const code = location.hash.startsWith('#m=') ? location.hash.slice(3) : '';
-  if (!code) return false;
+  if (!code) { if (msg.mode !== 'write') enterWrite(true); return false; }
   try {
     resize();
     msg.received = true;
@@ -1333,7 +1322,7 @@ async function openLink() {
     return true;
   } catch (err) {
     console.warn('could not read the message', err);
-    msg.received = false; msg.mode = 'idle'; syncDock();
+    enterWrite(true);
     return false;
   }
 }
@@ -1409,8 +1398,9 @@ if (fixedTime !== null) {
     let time = (now - start) / 1000;
     if (state.loop > 0) time %= state.loop;
     showTime(time);
-    // the fog holds still while someone writes; a replay sets its own pace
-    const fogRate = msg.mode === 'write' ? 0 : msg.mode === 'play' && msg.play ? playTick(now) : 1;
+    // while writing the fog creeps back slowly, over a minute or so, until
+    // the message is first shared; then it holds still. A replay sets its own pace.
+    const fogRate = msg.mode === 'write' ? (msg.sent ? 0 : .15) : msg.mode === 'play' && msg.play ? playTick(now) : 1;
     draw(time, dt * fogRate);
     requestAnimationFrame(frame);
   };
