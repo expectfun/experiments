@@ -184,6 +184,20 @@
     text-underline-offset: 3px; pointer-events: none;
   }
   #sharePanel .note { color: var(--soft); font-size: 11px; line-height: 1.45; margin: 0 }
+  #withWords summary {
+    cursor: pointer; list-style: none; color: var(--soft); font-size: 11.5px; padding: 2px 2px 0;
+    display: flex; align-items: center; gap: 7px; width: max-content;
+  }
+  #withWords summary::-webkit-details-marker { display: none }
+  #withWords summary::before {
+    content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.4px 1.4px 0;
+    transform: rotate(-45deg); transition: transform .2s;
+  }
+  #withWords[open] summary::before { transform: rotate(45deg) translate(-1px, -1px) }
+  #withWords summary:hover { color: var(--ink) }
+  #withWords summary:focus-visible { outline: 1px solid var(--amber); outline-offset: 3px; border-radius: 3px }
+  #withWords .words { display: grid; gap: 10px; margin-top: 10px }
+  #linkText { margin-top: 0 }
   #sharePanel .row { display: flex; gap: 6px; flex-wrap: wrap }
   #sharePanel button {
     all: unset; cursor: pointer; flex: 1; text-align: center; height: 30px; padding: 0 12px; border-radius: 15px;
@@ -254,15 +268,19 @@
   <button class="for-received" data-act="own">Write your own</button>
 </div>
 <div id="sharePanel" class="glass" role="dialog" aria-label="Share the message">
-  <label>Text with the link
-    <input id="linkText" maxlength="140" spellcheck="false" autocomplete="off" placeholder="leave empty for just the address">
-  </label>
-  <p class="preview" id="linkPreview" aria-live="polite"></p>
-  <p class="note">In email, notes or Slack these words carry the link; [brackets] mark the part to click, or all of it without them. Everywhere else it pastes as a plain link.</p>
   <div class="row">
     <button data-share="system" hidden>Share…</button>
     <button data-share="copy" class="primary">Copy link</button>
   </div>
+  <details id="withWords">
+    <summary>Copy with your own words</summary>
+    <div class="words">
+      <input id="linkText" maxlength="140" spellcheck="false" autocomplete="off" aria-label="Text with the link" placeholder="leave empty for just the address">
+      <p class="preview" id="linkPreview" aria-live="polite"></p>
+      <p class="note">[Brackets] mark the words to click. Works in email, notes and Slack; X and most messengers keep only the words, so use Copy link there.</p>
+      <div class="row"><button data-share="words">Copy text link</button></div>
+    </div>
+  </details>
 </div>
 <div id="rotate" class="glass" hidden>
   <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="4.5" y="1.5" width="7" height="13" rx="1.6"/><path d="M7 12.3h2" stroke-linecap="round"/></svg>
@@ -1178,6 +1196,12 @@ if (onPhone) {                               // the system sheet suits messenger
   sharePanel.querySelector('[data-share="copy"]').classList.remove('primary');
 }
 const linkPreview = document.getElementById('linkPreview');
+const withWords = document.getElementById('withWords');
+withWords.open = localStorage.getItem('messages.withWords') === '1';
+withWords.addEventListener('toggle', () => {
+  localStorage.setItem('messages.withWords', withWords.open ? '1' : '0');
+  if (withWords.open && !onPhone) linkText.focus();
+});
 linkText.value = localStorage.getItem('messages.linkText') ?? 'I left you something on a train window, [take a look]';
 let shareUrl = '';
 
@@ -1215,7 +1239,6 @@ async function openShare() {
   showPreview();
   sharePanel.classList.add('open');
   rotateHint.hidden = true;                  // the panel takes its place
-  if (!onPhone) linkText.focus();
 }
 function closeShare() {
   sharePanel.classList.remove('open');
@@ -1254,8 +1277,12 @@ sharePanel.addEventListener('click', async (e) => {
   try {
     if (how === 'system') {
       await navigator.share({ url: shareUrl, title: 'Messages' });   // the messenger is for their own words
-    } else {
+    } else if (how === 'words') {
       await copy(forms.html, forms.plain);
+      toast('Text link copied');
+    } else {
+      // just the address: it pastes the same everywhere, X and address bars included
+      await copy(null, shareUrl);
       toast('Link copied');
     }
   } catch (err) {
@@ -1264,7 +1291,7 @@ sharePanel.addEventListener('click', async (e) => {
   }
 });
 linkText.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') sharePanel.querySelector(onPhone ? '[data-share="system"]' : '[data-share="copy"]').click();
+  if (e.key === 'Enter') sharePanel.querySelector('[data-share="words"]').click();
   if (e.key === 'Escape') closeShare();
 });
 addEventListener('pointerdown', (e) => {
@@ -1375,6 +1402,7 @@ if (fixedTime !== null) {
       await openLink();
     }
     if (params.has('linktext')) linkText.value = params.get('linktext');
+    if (params.has('words')) withWords.open = true;
     if (params.has('share')) await openShare();
     if (params.has('closeshare')) closeShare();
     if (msg.mode === 'play') {
